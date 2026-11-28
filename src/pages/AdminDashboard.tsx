@@ -28,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getEstablishmentPaymentState, isEstablishmentPaymentEmDia } from '../utils/establishmentPaymentState';
 import { computeEstablishmentPaymentProbability, type PaymentHeat } from '../utils/establishmentPaymentProbability';
 import toast from 'react-hot-toast';
+import { MODULOS, infoDoModulo, moduloLigado, type ModuloKey } from '../lib/planoModulos';
 import { useNavigate } from 'react-router-dom';
 import { AdminEstablishmentWhatsappReminders } from '../../modules/whatsapp-reminders/ui/AdminEstablishmentWhatsappReminders';
 import { AdminPartnerCollaboratorsPanel } from '../components/AdminPartnerCollaboratorsPanel';
@@ -76,6 +77,10 @@ interface Establishment {
   payment_status: 'paid' | 'unpaid' | 'expired';
   plan_type: 'monthly' | 'annual' | 'trial';
   plan_prata_active?: boolean; // ✅ ativado via botão PRATA no Admin
+  // Plano novo (sistema + adicionais): ligado/desligado de cada adicional. Sem valor = ligado.
+  modulo_whatsapp?: boolean | null;
+  modulo_assinaturas?: boolean | null;
+  modulo_estoque?: boolean | null;
   payment_due_date: string;
   payment_paid_at?: string | null; // Quando foi marcado como pago (para "pagou no mês")
   owner_email?: string;
@@ -1150,6 +1155,29 @@ const AdminDashboard = () => {
     } catch (err) {
       console.error(err);
       toast.error('Erro ao atualizar PRATA');
+    }
+  };
+
+  // Plano novo (sistema + adicionais): liga/desliga um adicional de UMA barbearia.
+  // Só muda a coluna daquele adicional; não mexe em cobrança, vencimento nem bloqueio.
+  const toggleModulo = async (establishment: Establishment, key: ModuloKey) => {
+    const info = infoDoModulo(key);
+    const next = !moduloLigado(establishment, key);
+    if (!next && !window.confirm(`Desligar "${info.nome}" da barbearia "${establishment.name}"?`)) return;
+    try {
+      const { error } = await supabase
+        .from('establishments')
+        .update({ [info.coluna]: next } as any)
+        .eq('id', establishment.id);
+      if (error) throw error;
+
+      setEstablishments(prev =>
+        prev.map(e => (e.id === establishment.id ? ({ ...e, [info.coluna]: next } as Establishment) : e))
+      );
+      toast.success(`${info.nomeCurto}: ${next ? 'ligado' : 'desligado'}`);
+    } catch (err) {
+      console.error(err);
+      toast.error(`Erro ao mudar ${info.nomeCurto}. Confira se o SQL 20261128 (adicionais) já foi rodado.`);
     }
   };
 
@@ -7434,6 +7462,24 @@ const AdminDashboard = () => {
                             >
                               PRATA
                             </button>
+                            {/* Plano novo: adicionais desta barbearia (verde = ligado, vermelho riscado = desligado) */}
+                            {MODULOS.map((m) => {
+                              const ligado = moduloLigado(establishment, m.key);
+                              return (
+                                <button
+                                  key={m.key}
+                                  type="button"
+                                  onClick={() => toggleModulo(establishment, m.key)}
+                                  className={`text-xs px-2 py-0.5 border rounded font-bold ${ligado
+                                    ? 'text-emerald-700 border-emerald-300 bg-emerald-50 hover:bg-emerald-100'
+                                    : 'text-red-700 border-red-300 bg-red-50 hover:bg-red-100 line-through'
+                                    }`}
+                                  title={`${m.nome}: ${ligado ? 'LIGADO (clique para desligar)' : 'DESLIGADO (clique para ligar)'}`}
+                                >
+                                  {m.nomeCurto.toUpperCase()}
+                                </button>
+                              );
+                            })}
                             <button
                               onClick={() => handleMarkPaidAll(establishment)}
                               disabled={Boolean(isPayingByEstablishment[`paidall:${establishment.id}`])}

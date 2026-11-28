@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
+import { ModuloOfertaFaixa, ModuloOfertaModal } from './ModuloOfertaModal';
 
 type Props = {
   userId: string | null | undefined;
   isPlanPrataActive?: boolean;
+  /** Plano novo: o adicional "Lembretes automáticos no WhatsApp" não está ativo nesta barbearia. */
+  moduloWhatsappDesligado?: boolean;
 };
 
 type StatusResponse = {
@@ -195,7 +198,9 @@ function WhatsAppPreview({
   );
 }
 
-export function BaileysWhatsAppSettings({ userId, isPlanPrataActive = false }: Props) {
+export function BaileysWhatsAppSettings({ userId, isPlanPrataActive = false, moduloWhatsappDesligado = false }: Props) {
+  // Plano novo: tentou conectar sem ter o adicional? Abre a oferta (em vez de um aviso de erro).
+  const [ofertaWhatsappAberta, setOfertaWhatsappAberta] = useState(false);
   const configuredApiBase = String((import.meta as any)?.env?.VITE_WHATSAPP_API_BASE_URL || '')
     .trim()
     .replace(/\/$/, '');
@@ -441,9 +446,15 @@ export function BaileysWhatsAppSettings({ userId, isPlanPrataActive = false }: P
     toast.error('WhatsApp conectado ao sistema é exclusivo do Plano Diamante. Suba para o Diamante para conectar por QR ou código.');
   };
 
+  const showModuloRequiredMessage = () => setOfertaWhatsappAberta(true);
+
   const handleConnect = async () => {
     if (isPlanPrataActive) {
       showDiamanteRequiredMessage();
+      return;
+    }
+    if (moduloWhatsappDesligado) {
+      showModuloRequiredMessage();
       return;
     }
     if (!ensureApiConfigured()) return;
@@ -480,6 +491,10 @@ export function BaileysWhatsAppSettings({ userId, isPlanPrataActive = false }: P
   const handleRequestPairingCode = async () => {
     if (isPlanPrataActive) {
       showDiamanteRequiredMessage();
+      return;
+    }
+    if (moduloWhatsappDesligado) {
+      showModuloRequiredMessage();
       return;
     }
     if (!ensureApiConfigured()) return;
@@ -841,6 +856,10 @@ export function BaileysWhatsAppSettings({ userId, isPlanPrataActive = false }: P
           WhatsApp conectado ao sistema é exclusivo do <strong>Plano Diamante</strong>. Você pode ver esta área, mas para conectar por QR ou código precisa subir de plano.
         </div>
       ) : null}
+      {!isPlanPrataActive && moduloWhatsappDesligado ? (
+        <ModuloOfertaFaixa modulo="whatsapp" onAtivar={() => setOfertaWhatsappAberta(true)} />
+      ) : null}
+      <ModuloOfertaModal modulo={ofertaWhatsappAberta ? 'whatsapp' : null} onClose={() => setOfertaWhatsappAberta(false)} />
       {apiUnavailable ? (
         <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
           API de WhatsApp indisponível neste deploy. {apiUnavailableMessage || 'As rotas /api/whatsapp não responderam JSON.'}

@@ -3,6 +3,7 @@ import { ptBR } from 'date-fns/locale';
 import { Accessibility, AlertTriangle, Armchair, Bell, Building2, Calendar, CarFront, Check, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Copy, CreditCard, Crown, CupSoda, DollarSign, Edit, Eye, EyeOff, HelpCircle, Image as ImageIcon, Layers, Link as LinkIcon, Menu, MessageSquare, Music2, Package, Phone, Plus, Receipt, RefreshCw, Search, Shuffle, Snowflake, Star, Tag, Trash2, TrendingUp, Tv, User, Users, UtensilsCrossed, Wifi, X, type LucideIcon } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast as hotToast } from 'react-hot-toast';
+import { infoDoModulo, moduloLigado, moduloQueTravaAba } from '../lib/planoModulos';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import * as XLSX from 'xlsx';
@@ -5676,6 +5677,18 @@ const EstablishmentDashboard = () => {
       // volta para um tab seguro
       setActiveTab('appointments');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, establishment]);
+
+  // Plano novo (sistema + adicionais): adicional desligado não abre a tela dele.
+  // A tela do WhatsApp abre normalmente e mostra o aviso dentro dela (igual ao Plano Prata).
+  useEffect(() => {
+    if (!establishment) return;
+    if (Boolean((establishment as any)?.plan_prata_active)) return; // Prata: vale a regra de cima
+    const travado = moduloQueTravaAba(establishment, String(activeTab));
+    if (!travado || travado === 'whatsapp') return;
+    hotToast.error(`"${infoDoModulo(travado).nome}" é um adicional que não está ativo na sua conta. Fale com o suporte para ativar.`);
+    setActiveTab('appointments');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, establishment]);
 
@@ -32228,6 +32241,7 @@ Estamos te aguardando!`;
                     <BaileysWhatsAppSettings
                       userId={user?.id}
                       isPlanPrataActive={Boolean((establishment as any)?.plan_prata_active)}
+                      moduloWhatsappDesligado={!moduloLigado(establishment, 'whatsapp')}
                     />
                   </div>
 
@@ -32679,6 +32693,7 @@ Estamos te aguardando!`;
                     <BaileysWhatsAppSettings
                       userId={user?.id}
                       isPlanPrataActive={Boolean((establishment as any)?.plan_prata_active)}
+                      moduloWhatsappDesligado={!moduloLigado(establishment, 'whatsapp')}
                     />
                   )}
 

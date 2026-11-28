@@ -8,8 +8,8 @@
  *
  * Regras desta página:
  * - Só visual e texto. Não chama banco, pagamento nem o WhatsApp do sistema.
- * - Os botões de compra usam o MESMO link de cadastro de antes (buildCadastroAgLink).
- * - Preços iguais aos do PlanosCards (precoDiamante / precoPrata): se mudar lá, mudar aqui.
+ * - Plano novo (28/11/2026): os botões de compra levam para /assinar, onde a pessoa marca os
+ *   adicionais. Preços e nomes ficam em src/lib/planoModulos.ts.
  * - O estilo fica dentro deste arquivo (tag <style>) e só existe enquanto esta
  *   página está aberta: não muda nenhuma outra tela do sistema.
  * - Tudo que está escrito aqui foi conferido no código em 23/11/2026
@@ -48,9 +48,8 @@ import {
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CAKTO_CHECKOUT_ATIVO, CAKTO_CHECKOUT_URL } from '../lib/caktoConfig';
-import { criarRastreadorDeVideo, iniciarPixel, pixelEvento, pixelPageView } from '../lib/metaPixel';
-import { META_VALOR_PLANO } from '../lib/metaPixelConfig';
-import { buildCadastroAgLink } from '../lib/partnerReferralCode';
+import { criarRastreadorDeVideo, iniciarPixel, pixelEvento, pixelEventoProprio, pixelPageView } from '../lib/metaPixel';
+import { ASSINAR_PATH, MODULOS, PLANO_BASE, precoEmReais } from '../lib/planoModulos';
 import { getCurrentVersion } from '../utils/versionManager';
 
 // Número e mensagem pedidos pelo Lucas em 23/11/2026: (48) 99126-5320.
@@ -58,9 +57,9 @@ const WHATSAPP_VENDAS = '5548991265320';
 const WHATSAPP_MSG = 'Quero saber mais sobre o Agendei Fácil, vim pelo site';
 const WHATSAPP_URL = `https://wa.me/${WHATSAPP_VENDAS}?text=${encodeURIComponent(WHATSAPP_MSG)}`;
 
-// Mesmos valores do PlanosCards (precoDiamante = 67.9 / precoPrata = 37.9).
-const PRECO_DIAMANTE = '67,90';
-const PRECO_PRATA = '37,90';
+// Plano novo (28/11/2026, pedido do Lucas): o sistema por R$ 29,90/mês e os adicionais à parte.
+// Preços e nomes ficam em src/lib/planoModulos.ts (um lugar só).
+const PRECO_SISTEMA = precoEmReais(PLANO_BASE.precoCents);
 
 /**
  * VÍDEO DO TOPO — reels do Lucas ("Você é barbeiro?" → sistema completo), em pé.
@@ -81,6 +80,12 @@ const MOSTRAR_VIDEO_TOPO = Boolean(VIDEO_TOPO.arquivo);
  * página (#oferta, #pricing, #faq...) abrem já liberados. O "Entrar" e o WhatsApp ficam sempre visíveis.
  */
 const LIBERAR_APOS_SEGUNDOS = 60;
+/**
+ * TRAVA DESLIGADA em 28/11/2026 (decisão do Lucas). Em 2 dias de anúncio, a maior parte de quem
+ * chegou saiu sem ver o preço: a pessoa via só o título e o vídeo. Agora a página abre inteira
+ * e o vídeo continua no topo. Para religar a trava de 1 minuto, é só pôr true aqui.
+ */
+const TRAVA_ATIVA: boolean = false;
 const CHAVE_LIBERADO = 'afv-pagina-liberada';
 const ATALHOS_LIBERADOS = [
   '#oferta',
@@ -121,7 +126,7 @@ function salvarProgressoVideo(assistido: number, posicao: number) {
 }
 
 function paginaJaLiberada(): boolean {
-  if (!MOSTRAR_VIDEO_TOPO || typeof window === 'undefined') return true;
+  if (!TRAVA_ATIVA || !MOSTRAR_VIDEO_TOPO || typeof window === 'undefined') return true;
   try {
     // agendeifacil.com/?travar → trava de novo neste navegador (para o Lucas testar/mostrar).
     if (new URLSearchParams(window.location.search).has('travar')) {
@@ -166,7 +171,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'De qual número sai o lembrete?',
-    a: 'Do WhatsApp da sua barbearia. Você conecta o seu número pelo QR Code dentro do sistema. Isso vem no Plano Diamante.',
+    a: 'Do WhatsApp da sua barbearia. Você conecta o seu número pelo QR Code dentro do sistema. Isso vem no adicional "Lembretes automáticos no WhatsApp".',
   },
   {
     q: 'Posso escolher a hora do lembrete?',
@@ -182,7 +187,11 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'Funciona para barbearia com vários barbeiros?',
-    a: 'Sim. No Plano Diamante os barbeiros são ilimitados, cada um com a sua agenda.',
+    a: 'Sim. Os barbeiros são ilimitados, cada um com a sua agenda.',
+  },
+  {
+    q: 'O que são os adicionais?',
+    a: `O sistema custa R$ ${PRECO_SISTEMA} por mês. ${MODULOS.map((m) => `${m.nome} (+ R$ ${precoEmReais(m.precoCents)})`).join(', ')} são adicionais: você marca na hora de assinar e paga só os que quiser.`,
   },
   {
     q: 'Como eu pago a assinatura?',
@@ -202,22 +211,16 @@ const FAQS: { q: string; a: string }[] = [
 
 const TUDO_INCLUSO: { titulo: string; itens: ReactNode[] }[] = [
   {
-    titulo: 'Para acabar com a falta',
+    titulo: 'Para a agenda encher',
     itens: [
       <>
         <b>Link de agendamento</b> 24 horas, sem app e sem cadastro
       </>,
       <>
-        <b>Confirmação no WhatsApp</b> na hora que o cliente marca
-      </>,
-      <>
-        <b>Lembrete automático ilimitado</b>, de 10 minutos a 12 horas antes
-      </>,
-      <>
-        Mensagens saindo do <b>WhatsApp da sua barbearia</b>
-      </>,
-      <>
         <b>Pagamento antecipado</b> no PIX ou no cartão, se você quiser
+      </>,
+      <>
+        <b>Fila de espera</b> e avaliações
       </>,
     ],
   },
@@ -231,13 +234,7 @@ const TUDO_INCLUSO: { titulo: string; itens: ReactNode[] }[] = [
         <b>Financeiro</b> e comissão de cada barbeiro
       </>,
       <>
-        <b>Clube de assinantes</b> com cobrança recorrente
-      </>,
-      <>
-        <b>Estoque</b>, ranking de clientes e clientes sumidos
-      </>,
-      <>
-        <b>Fila de espera</b> e avaliações
+        <b>Ranking de clientes</b> e clientes sumidos
       </>,
     ],
   },
@@ -641,8 +638,10 @@ function VideoTopo({
   };
 
   useEffect(() => {
-    if (assistido < LIBERAR_APOS_SEGUNDOS || jaLiberou.current) return;
+    if (assistido < LIBERAR_APOS_SEGUNDOS) return;
+    // O aviso ao pixel ("viu 1 minuto") vale com ou sem trava.
     pixelVideo.assistiuUmMinuto();
+    if (jaLiberou.current) return;
     jaLiberou.current = true;
     setLiberouAgora(true);
     aoLiberar();
@@ -820,6 +819,160 @@ function VideoTopo({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * POR DENTRO DO SISTEMA (28/11/2026, pedido do Lucas): mini vídeos gravados no sistema de verdade,
+ * com a barbearia de demonstração (dados de mentira): a agenda e o cliente agendando nos DOIS
+ * formatos que o Lucas pediu (página completa e conversa estilo WhatsApp). A página simples fica
+ * de fora de propósito. Curtos, sem som, e só tocam quando aparecem na tela. No celular aparece
+ * um de cada vez (botões em cima); no computador, lado a lado.
+ * Para trocar um vídeo: gerar arquivo com NOME NOVO em public/lp/ e mudar aqui.
+ */
+const VIDEOS_POR_DENTRO = [
+  {
+    id: 'agenda',
+    aba: 'Sua agenda',
+    titulo: 'Sua agenda do dia',
+    texto: 'Os horários de cada barbeiro em uma tela só. Tocou no cliente, abriu a comanda. Um toque e está concluído.',
+    arquivo: '/lp/demo-agenda-v1.mp4',
+    capa: '/lp/demo-agenda-v1-capa.webp',
+  },
+  {
+    id: 'cliente',
+    aba: 'Link completo',
+    titulo: 'Cliente agendando: página completa',
+    texto: 'Seu link com a cara da barbearia. O cliente escolhe barbeiro, serviço e horário em menos de 1 minuto, sem baixar nada.',
+    arquivo: '/lp/demo-cliente-v1.mp4',
+    capa: '/lp/demo-cliente-v1-capa.webp',
+  },
+  {
+    id: 'whatsapp',
+    aba: 'Estilo WhatsApp',
+    titulo: 'Cliente agendando: estilo WhatsApp',
+    texto: 'Uma conversa com cara de WhatsApp. O cliente vai respondendo e o horário fica marcado. Você usa o link que preferir.',
+    arquivo: '/lp/demo-whatsapp-v1.mp4',
+    capa: '/lp/demo-whatsapp-v1-capa.webp',
+  },
+];
+
+function VideoPorDentro({ arquivo, capa, nome, rotulo }: { arquivo: string; capa: string; nome: string; rotulo: string }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  const [tocando, setTocando] = useState(false);
+
+  const tocar = (v: HTMLVideoElement) => {
+    // Sem som de verdade (o celular só deixa tocar sozinho assim).
+    v.muted = true;
+    const p = v.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  };
+
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || typeof IntersectionObserver === 'undefined') return;
+    // Só toca quando está na tela: quem não rolou até aqui não gasta internet com o vídeo.
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) tocar(v);
+          else v.pause();
+        });
+      },
+      { threshold: 0.35 }
+    );
+    io.observe(v);
+    return () => io.disconnect();
+  }, []);
+
+  const alternar = () => {
+    const v = ref.current;
+    if (!v) return;
+    if (v.paused) tocar(v);
+    else v.pause();
+  };
+
+  return (
+    <div className="afv-demo-fone">
+      <video
+        ref={ref}
+        src={arquivo}
+        poster={capa}
+        muted
+        loop
+        playsInline
+        preload="none"
+        disablePictureInPicture
+        disableRemotePlayback
+        aria-label={rotulo}
+        onClick={alternar}
+        onContextMenu={(e) => e.preventDefault()}
+        onPlay={() => {
+          setTocando(true);
+          pixelEventoProprio('DemoSistema', { video: nome }, { umaVez: 'visita', chave: `demo:${nome}` });
+        }}
+        onPause={() => setTocando(false)}
+      />
+      {!tocando && (
+        <button type="button" className="afv-demo-play" onClick={alternar} aria-label={`Ver o vídeo: ${rotulo}`}>
+          <Play size={22} fill="currentColor" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PorDentro({
+  img,
+  onCta,
+}: {
+  img: (caminho: string) => string;
+  onCta: (e: { preventDefault: () => void }) => void;
+}) {
+  const [aba, setAba] = useState(VIDEOS_POR_DENTRO[0].id);
+  return (
+    <section id="por-dentro" className="afv-section afv-section-dark">
+      <div className="afv-wrap">
+        <div className="afv-head" data-reveal>
+          <span className="afv-kicker">Por dentro do sistema</span>
+          <h2 className="afv-h2">
+            Veja como é <Ouro>na prática</Ouro>.
+          </h2>
+        </div>
+
+        <div className="afv-demo-abas" role="tablist" aria-label="Escolha o que você quer ver" data-reveal>
+          {VIDEOS_POR_DENTRO.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={aba === v.id}
+              className={`afv-demo-aba${aba === v.id ? ' is-on' : ''}`}
+              onClick={() => setAba(v.id)}
+            >
+              {v.aba}
+            </button>
+          ))}
+        </div>
+
+        <div className="afv-demo" data-reveal>
+          {VIDEOS_POR_DENTRO.map((v) => (
+            <div key={v.id} className={`afv-demo-card${aba === v.id ? ' is-on' : ''}`}>
+              <VideoPorDentro arquivo={img(v.arquivo)} capa={img(v.capa)} nome={v.id} rotulo={v.titulo} />
+              <h3>{v.titulo}</h3>
+              <p>{v.texto}</p>
+            </div>
+          ))}
+        </div>
+
+        <p className="afv-demo-obs" data-reveal>
+          Gravado no sistema de verdade, em uma barbearia de demonstração.
+        </p>
+        <div className="afv-demo-cta" data-reveal>
+          <BotaoOuro principal="Quero isso na minha barbearia" linha="Veja o que vem junto e o preço" onClick={onCta} />
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -1033,10 +1186,8 @@ const LandingVendas = () => {
   const assetVersion = getCurrentVersion();
   const img = (path: string) => `${path}?v=${assetVersion}`;
 
-  const cadastroDiamante = buildCadastroAgLink({ plan: 'diamante' });
-  // Chave em src/lib/caktoConfig.ts. Ligada: paga na Cakto e cria a conta em /cadastrar. Desligada: cadastro de sempre.
-  const destinoDiamante = CAKTO_CHECKOUT_ATIVO ? { href: CAKTO_CHECKOUT_URL } : { to: cadastroDiamante };
-  const cadastroPrata = buildCadastroAgLink({ plan: 'prata' });
+  // Plano novo: todo botão de compra leva para /assinar, onde a pessoa marca os adicionais e
+  // segue para o pagamento daquela combinação (links em src/lib/planoModulos.ts).
 
   // Pixel do Meta (só nas páginas de venda): visita, clique em comprar e clique no WhatsApp.
   // Um ouvinte só, na raiz da página: não mexe em nenhum botão nem em nenhum link.
@@ -1053,13 +1204,12 @@ const LandingVendas = () => {
         pixelEvento('Contact', { content_name: 'WhatsApp do site' });
         return;
       }
-      if (destino.includes('/cadastroag') || destino === CAKTO_CHECKOUT_URL) {
-        const plano = destino.includes('plan=prata') ? 'prata' : 'diamante';
+      if (destino === ASSINAR_PATH || destino.includes('/cadastroag') || destino === CAKTO_CHECKOUT_URL) {
         pixelEvento(
           'InitiateCheckout',
           {
-            content_name: plano === 'prata' ? 'Plano Prata' : 'Plano Diamante',
-            value: META_VALOR_PLANO[plano],
+            content_name: PLANO_BASE.nome,
+            value: PLANO_BASE.precoCents / 100,
             currency: 'BRL',
             num_items: 1,
           },
@@ -1082,7 +1232,7 @@ const LandingVendas = () => {
         io.disconnect();
         pixelEvento(
           'ViewContent',
-          { content_name: 'Plano Diamante', content_type: 'product', value: META_VALOR_PLANO.diamante, currency: 'BRL' },
+          { content_name: PLANO_BASE.nome, content_type: 'product', value: PLANO_BASE.precoCents / 100, currency: 'BRL' },
           { umaVez: 'visita', chave: 'ViewContent:oferta' }
         );
       },
@@ -1436,6 +1586,9 @@ const LandingVendas = () => {
         </div>
       </section>
 
+      {/* ── POR DENTRO DO SISTEMA (mini vídeos) ── */}
+      <PorDentro img={img} onCta={irParaOferta} />
+
       {/* ── NÚMEROS (informados pelo Lucas) ── */}
       <div className="afv-nums-band">
         <div className="afv-bg-photo" aria-hidden="true">
@@ -1462,7 +1615,7 @@ const LandingVendas = () => {
       <section id="features" className="afv-section">
         <div className="afv-wrap">
           <div className="afv-head" data-reveal>
-            <span className="afv-kicker">Tudo incluso no Plano Diamante</span>
+            <span className="afv-kicker">O que o Agendei Fácil faz</span>
             <h2 className="afv-h2">
               Não é só agenda. É a barbearia <Ouro>inteira</Ouro> na sua mão.
             </h2>
@@ -1683,19 +1836,19 @@ const LandingVendas = () => {
             <div className="afv-head" data-reveal>
               <span className="afv-kicker">O preço de hoje</span>
               <h2 className="afv-h2">
-                Tudo isso por menos de R$&nbsp;2,50 <Ouro>por dia.</Ouro>
+                O sistema por menos de R$&nbsp;1 <Ouro>por dia.</Ouro>
               </h2>
             </div>
 
             <div className="afv-offer" data-reveal>
               <div className="afv-offer-in">
-                <span className="afv-offer-seal">Plano Diamante · Tudo incluso</span>
-                <h3>Agendei Fácil completo</h3>
-                <p className="afv-offer-sub">+ lembrete automático no WhatsApp, sem limite</p>
+                <span className="afv-offer-seal">Sistema de agendamento completo</span>
+                <h3>Agendei Fácil</h3>
+                <p className="afv-offer-sub">Agenda, link de agendamento, financeiro e barbeiros ilimitados</p>
 
-                <div className="afv-price" aria-label={`R$ ${PRECO_DIAMANTE} por mês`}>
+                <div className="afv-price" aria-label={`R$ ${PRECO_SISTEMA} por mês`}>
                   <span className="afv-price-cur">R$</span>
-                  <span className="afv-price-val afv-gold">{PRECO_DIAMANTE}</span>
+                  <span className="afv-price-val afv-gold">{PRECO_SISTEMA}</span>
                   <span className="afv-price-per">/mês</span>
                 </div>
                 <p className="afv-offer-lines">
@@ -1704,14 +1857,27 @@ const LandingVendas = () => {
                   Sem fidelidade · cancele quando quiser
                 </p>
 
+                {/* Adicionais: aqui só aparecem; a pessoa marca na próxima tela (/assinar). */}
+                <div className="afv-extras">
+                  <p className="afv-extras-title">Quer mais? Adicione só o que for usar:</p>
+                  <ul>
+                    {MODULOS.map((m) => (
+                      <li key={m.key}>
+                        <img src={img(m.imagem)} alt="" width={32} height={32} loading="lazy" decoding="async" />
+                        <span>{m.nome}</span>
+                        <b>+ R$ {precoEmReais(m.precoCents)}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
                 <BotaoOuro
-                  {...destinoDiamante}
+                  to={ASSINAR_PATH}
                   principal="Quero o Agendei Fácil agora"
-                  linha={CAKTO_CHECKOUT_ATIVO ? 'Depois do pagamento você cria a sua conta em 1 minuto' : 'Sua conta é criada assim que o pagamento é aprovado'}
+                  linha="Na próxima tela você escolhe os adicionais e paga"
                 />
                 <p className="afv-secure">
-                  <Lock size={14} />{' '}
-                  {CAKTO_CHECKOUT_ATIVO ? 'Compra segura pela Cakto · PIX automático ou cartão' : 'Compra segura pelo Mercado Pago · PIX ou cartão'}
+                  <Lock size={14} /> Compra segura pela Cakto · PIX automático ou cartão
                 </p>
                 <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="afv-ghost afv-offer-alt">
                   <MessageCircle size={16} /> Prefere tirar dúvida antes? Fala no WhatsApp
@@ -1720,7 +1886,7 @@ const LandingVendas = () => {
             </div>
 
             <div className="afv-all" data-reveal>
-              <p className="afv-all-title">Tudo isso é seu hoje</p>
+              <p className="afv-all-title">O que vem no sistema (R$ {PRECO_SISTEMA})</p>
               {TUDO_INCLUSO.map((grupo) => (
                 <div key={grupo.titulo} className="afv-all-group">
                   <h4>{grupo.titulo}</h4>
@@ -1736,10 +1902,6 @@ const LandingVendas = () => {
               ))}
             </div>
 
-            <p className="afv-prata">
-              Só quer a agenda, sem o WhatsApp?{' '}
-              <Link to={cadastroPrata}>Conheça o Plano Prata por R$ {PRECO_PRATA}/mês</Link>
-            </p>
           </div>
         </section>
       </div>
@@ -1825,9 +1987,9 @@ const LandingVendas = () => {
           </p>
           <div className="afv-mt">
             <BotaoOuro
-              {...destinoDiamante}
+              to={ASSINAR_PATH}
               principal="Quero o Agendei Fácil agora"
-              linha={`R$ ${PRECO_DIAMANTE}/mês · PIX ou cartão · sem fidelidade`}
+              linha={`A partir de R$ ${PRECO_SISTEMA}/mês · PIX ou cartão · sem fidelidade`}
             />
           </div>
           <div className="afv-center afv-mt-s">
@@ -2194,6 +2356,28 @@ const CSS = `
 .afv-step p{max-width:420px;margin:0 auto;font-size:15.5px;line-height:1.55;color:var(--cream2)}
 .afv-step-gold{border-color:rgba(244,194,71,.42);background:linear-gradient(180deg,rgba(244,194,71,.09),var(--card) 62%)}
 .afv-arrow{display:grid;place-items:center;height:38px;color:var(--gold)}
+/* por dentro do sistema: dois mini vídeos (cores escritas uma a uma, para o texto nunca sumir) */
+.afv-demo-abas{display:flex;gap:4px;max-width:440px;margin:26px auto 0;padding:5px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
+.afv-demo-aba{flex:1;min-height:44px;padding:8px 6px;border:0;border-radius:999px;background:transparent;font-family:'Space Grotesk',Inter,sans-serif;font-size:13.5px;font-weight:700;line-height:1.2;color:#D9D4C4;cursor:pointer}
+.afv-demo-aba.is-on{background:linear-gradient(100deg,#FFE59A,#F4C247 45%,#E5A324);color:#1A1204}
+.afv-demo{display:grid;gap:28px;margin-top:24px}
+.afv-demo-card{display:none;text-align:center}
+.afv-demo-card.is-on{display:block}
+.afv-demo-card h3{margin:18px 0 0;font-family:'Space Grotesk',Inter,sans-serif;font-size:20px;font-weight:700;line-height:1.25;color:#F7F3E8}
+.afv-demo-card p{max-width:360px;margin:8px auto 0;font-size:15.5px;line-height:1.5;color:#D9D4C4}
+.afv-demo-fone{position:relative;width:min(74vw,280px);margin:0 auto;padding:7px;border-radius:34px;background:#0A0F0C;border:1px solid rgba(244,194,71,.38);box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.afv-demo-fone video{display:block;width:100%;aspect-ratio:480/1038;border-radius:27px;background:#000;object-fit:cover;cursor:pointer}
+.afv-demo-play{position:absolute;left:50%;top:50%;display:grid;place-items:center;width:58px;height:58px;margin:-29px 0 0 -29px;padding:0 0 0 3px;border:0;border-radius:50%;background:linear-gradient(135deg,#FFE59A,#F4C247 50%,#E5A324);color:#1A1204;box-shadow:0 8px 26px rgba(0,0,0,.5);cursor:pointer}
+.afv-demo-obs{margin:22px auto 0;text-align:center;font-size:13.5px;line-height:1.45;color:#A6A291}
+.afv-demo-cta{margin-top:22px}
+@media (min-width:760px){
+ .afv-demo-abas{display:none}
+ .afv-demo{grid-template-columns:repeat(3,minmax(0,1fr));max-width:1020px;margin:40px auto 0;gap:28px}
+ .afv-demo-card{display:block}
+ .afv-demo-fone{width:min(100%,270px)}
+ .afv-demo-card h3{font-size:18px}
+ .afv-demo-card p{font-size:15px}
+}
 .afv-how-img{text-align:center}
 .afv-how-img > img{width:100%;max-width:540px;margin:0 auto;filter:drop-shadow(0 40px 60px rgba(0,0,0,.6))}
 .afv-how-img > p{margin-top:14px;font-size:15px;color:var(--cream2)}
@@ -2277,6 +2461,12 @@ const CSS = `
 .afv-secure svg{flex-shrink:0;color:var(--green)}
 .afv-offer-alt{margin-top:16px}
 .afv-all{max-width:560px;margin:18px auto 0;padding:22px 18px;border-radius:24px;background:#07110C;border:1px solid var(--line);text-align:left}
+.afv-extras{margin:18px 0 20px;padding:14px 14px 12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(244,194,71,.28);text-align:left}
+.afv-extras-title{margin:0 0 9px;font-size:14px;font-weight:700;line-height:1.35;color:#F7F3E8}
+.afv-extras ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.afv-extras li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14.5px;line-height:1.35;color:#D9D4C4}
+.afv-extras li img{display:block;width:32px;height:32px;border-radius:9px;object-fit:cover;background:#07100B}
+.afv-extras li b{white-space:nowrap;font-weight:700;color:#FFE59A}
 .afv-all-title{margin:0 0 4px;text-align:center;font-family:'Space Grotesk',Inter,sans-serif;font-size:12px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--cream2)}
 .afv-all-group{margin-top:18px}
 .afv-all-group h4{margin:0 0 10px;font-family:'Space Grotesk',Inter,sans-serif;font-size:11.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}

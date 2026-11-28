@@ -9,6 +9,7 @@
  * (src/lib/siteRegistrationCheckoutConversion.ts). Se um campo novo for exigido lá, repetir aqui.
  */
 import { CAKTO_PAYMENT_PROVIDER, CAKTO_PLANO, CAKTO_PRODUCT_ID, caktoPaymentId } from './caktoConfig';
+import { colunasDosModulos, modulosDaCompra } from './planoModulos';
 import { classificarAvisoCakto, emailValido, lerAvisoCakto, normalizarEmail, type CaktoOrder } from './caktoPayload';
 import { gravarServicosDaContaPronta, montarContaPronta } from './contaPronta';
 
@@ -516,15 +517,17 @@ export async function criarContaComPagamentoCakto(
       .pop() || nowIso;
 
   const valorMensal = (Number(livre.amount_cents) > 0 ? Number(livre.amount_cents) : CAKTO_PLANO.amountCents) / 100;
+  // Plano novo (sistema + adicionais): a oferta comprada diz o que liga. Oferta antiga (R$ 67,90)
+  // ou não reconhecida devolve null e a conta nasce com tudo liberado, como sempre foi.
+  const compraNova = modulosDaCompra({ offerId: livre.offer_id, amountCents: livre.amount_cents });
+  const camposModulos: Record<string, boolean> = compraNova ? colunasDosModulos(compraNova.modulos) : {};
   // Conta pronta: serviços, 2 profissionais, horário com almoço, logo e capas de exemplo. Sem passo a passo.
   const contaPronta = montarContaPronta({ planoPrata: CAKTO_PLANO.planPrataActive });
   let establishmentId = '';
   let establishmentCode = '';
   try {
     establishmentCode = await gerarCodigoUnico(supabaseAdmin);
-    const { data: establishment, error: establishmentError } = await supabaseAdmin
-      .from('establishments')
-      .insert({
+    const linhaDaBarbearia: Record<string, unknown> = {
         name: establishmentName,
         code: establishmentCode,
         description: `Estabelecimento criado automaticamente pela Cakto para ${ownerName}`,
@@ -561,9 +564,23 @@ export async function criarContaComPagamentoCakto(
         admin_profit_value: valorMensal,
         mercadopago_billing_amount: valorMensal,
         ...contaPronta.camposDaBarbearia,
-      } as any)
-      .select('id')
-      .single();
+      };
+    const inserirBarbearia = (linha: Record<string, unknown>) =>
+      supabaseAdmin.from('establishments').insert(linha as any).select('id').single();
+    let { data: establishment, error: establishmentError } = await inserirBarbearia({ ...linhaDaBarbearia, ...camposModulos });
+    if (
+      establishmentError &&
+      Object.keys(camposModulos).length > 0 &&
+      String((establishmentError as any)?.message || '').includes('modulo_')
+    ) {
+      // As colunas dos adicionais ainda não existem no banco (SQL 20261128 não rodou). Em vez de
+      // deixar quem pagou sem conta, cria sem elas: a conta fica com tudo liberado e o caso vai para o log.
+      console.error('[cakto/cadastro] colunas dos adicionais ausentes; conta criada com tudo liberado', {
+        oferta: compraNova?.chave,
+        erro: String((establishmentError as any)?.message || ''),
+      });
+      ({ data: establishment, error: establishmentError } = await inserirBarbearia(linhaDaBarbearia));
+    }
     if (establishmentError || !establishment?.id) {
       throw new Error(establishmentError?.message || 'Estabelecimento não foi criado');
     }

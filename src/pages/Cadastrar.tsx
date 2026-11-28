@@ -11,10 +11,10 @@ import { CheckCircle2, Eye, EyeOff, Loader2, Lock, MessageCircle } from 'lucide-
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { CAKTO_CHECKOUT_URL } from '../lib/caktoConfig';
 import { emailValido } from '../lib/caktoPayload';
 import { iniciarPixel, lerCarimbosDoMeta, pixelEvento, pixelIdentificar, pixelPageView } from '../lib/metaPixel';
 import { META_VALOR_PLANO } from '../lib/metaPixelConfig';
+import { ASSINAR_PATH, PLANO_BASE, precoEmReais } from '../lib/planoModulos';
 import {
   PAISES_TELEFONE,
   formatarTelefone,
@@ -357,9 +357,9 @@ export default function Cadastrar() {
           </p>
           <p>
             Ainda não assinou?{' '}
-            <a href={CAKTO_CHECKOUT_URL} className="font-bold text-emerald-400 underline">
-              Assinar por R$ 67,90/mês
-            </a>
+            <Link to={ASSINAR_PATH} className="font-bold text-emerald-400 underline">
+              Assinar a partir de R$ {precoEmReais(PLANO_BASE.precoCents)}/mês
+            </Link>
           </p>
         </div>
       </div>

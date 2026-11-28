@@ -67,6 +67,7 @@ import AppInstallPage from './pages/AppInstallPage';
 import BlockedPage from './pages/BlockedPage';
 import CadastroAg from './pages/CadastroAg';
 import Cadastrar from './pages/Cadastrar';
+import MontarPlano from './pages/MontarPlano';
 import Conhecer from './pages/Conhecer';
 import ConhecerV2 from './pages/ConhecerV2';
 import ConhecerV3 from './pages/ConhecerV3';
@@ -149,6 +150,8 @@ function App() {
                   <Route path="/cadastroag" element={<CadastroAg />} />
                   {/* Conta nova depois de pagar na Cakto (precisa ficar antes de "/:slug") */}
                   <Route path="/cadastrar" element={<Cadastrar />} />
+                  {/* Plano novo: a pessoa marca os adicionais e segue para o pagamento daquela combinação */}
+                  <Route path="/assinar" element={<MontarPlano />} />
                   <Route path="/testefree" element={<TesteFree />} />
                   <Route path="/suporte060622" element={<Suporte060622 />} />
 

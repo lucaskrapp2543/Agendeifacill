@@ -35,6 +35,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { clearDeviceLocalDataForNewLogin } from '../utils/versionManager';
 import { establishmentHasMercadoPago } from '../utils/establishmentPaymentFlags';
+import { MODULOS, moduloLigado, moduloQueTravaAba, precoEmReais, type ModuloKey } from '../lib/planoModulos';
+import { ModuloOfertaModal } from './ModuloOfertaModal';
 import { TopMonthlyWinnerCard, type TopMonthlyWinnerCardData } from './TopMonthlyWinnerCard';
 
 type TabType =
@@ -187,6 +189,11 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   // ✅ Plano Prata: ativado SOMENTE pelo botão "PRATA" no Admin
   const isPlanoPrataAtivo = Boolean(establishment?.plan_prata_active);
+  // Plano novo (sistema + adicionais): adicional desligado trava só a tela dele e mostra o aviso próprio.
+  const [avisoModulo, setAvisoModulo] = useState<ModuloKey | null>(null);
+  // Adicionais que esta barbearia ainda não tem (aparecem em destaque no topo de "Ajustes da barbearia").
+  // No Plano Prata vale a regra antiga (aviso do Diamante), então a lista fica vazia.
+  const modulosQueFaltam = isPlanoPrataAtivo ? [] : MODULOS.filter((m) => !moduloLigado(establishment, m.key));
 
   useEffect(() => {
     const timer = window.setTimeout(updateMenuScrollHint, 120);
@@ -255,6 +262,27 @@ const Sidebar: React.FC<SidebarProps> = ({
     setShowPlanUpgradeModal(true);
   };
 
+  // Item travado: no Plano Prata vale o aviso de sempre ("suba para o Diamante");
+  // no plano novo, o aviso do adicional que falta.
+  const abrirBloqueio = (itemId: string) => {
+    const modulo = isPlanoPrataAtivo ? null : moduloQueTravaAba(establishment, itemId);
+    if (modulo) {
+      setAvisoModulo(modulo);
+      return;
+    }
+    openUpgradeModalMobileSafe();
+  };
+
+  // Texto pequeno embaixo do item travado no menu.
+  const textoDoBloqueio = (itemId: string) =>
+    !isPlanoPrataAtivo && moduloQueTravaAba(establishment, itemId)
+      ? 'Adicional não ativado · toque para ativar'
+      : 'Recurso do plano Diamante';
+
+  // Aviso do adicional que falta: é uma oferta (imagem, o que faz, preço e um botão só).
+  // O cartão fica em ModuloOfertaModal.tsx, o mesmo usado na tela do WhatsApp.
+  const avisoModuloModal = <ModuloOfertaModal modulo={avisoModulo} onClose={() => setAvisoModulo(null)} />;
+
   const redirectUpgradeToDiamanteWhatsapp = () => {
     const phone = '5548991265320';
     const message = 'quero subir meu plano para diamante';
@@ -316,7 +344,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const isPlanLockedItem = (itemId: string) =>
-    isPlanoPrataAtivo && (itemId === 'subscribers' || itemId === 'products' || itemId === 'fila-espera' || itemId === 'whatsapp-reminders');
+    (isPlanoPrataAtivo && (itemId === 'subscribers' || itemId === 'products' || itemId === 'fila-espera' || itemId === 'whatsapp-reminders')) ||
+    Boolean(moduloQueTravaAba(establishment, itemId));
 
   // Detectar se está em mobile
   useEffect(() => {
@@ -458,7 +487,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       icon: Crown,
       onClick: () => {
         if (isPlanLockedItem('subscribers')) {
-          openUpgradeModalMobileSafe();
+          abrirBloqueio('subscribers');
           return;
         }
         if (isItemLocked('subscribers')) {
@@ -543,7 +572,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       featuredTone: 'violet',
       onClick: () => {
         if (isPlanLockedItem('products')) {
-          openUpgradeModalMobileSafe();
+          abrirBloqueio('products');
           return;
         }
         if (isItemLocked('products')) {
@@ -835,7 +864,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       badgeCount: pendingSubscribersCount > 99 ? '99+' : pendingSubscribersCount,
       onClick: () => {
         if (isPlanLockedItem('subscribers')) {
-          openUpgradeModalMobileSafe();
+          abrirBloqueio('subscribers');
           return;
         }
         if (isItemLocked('subscribers')) {
@@ -1122,7 +1151,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         return;
       }
       if (options?.respectPlanLock && isPlanLockedItem(itemId)) {
-        openUpgradeModalMobileSafe();
+        abrirBloqueio(itemId);
         return;
       }
       action();
@@ -1373,6 +1402,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
     return (
       <>
+        {avisoModuloModal}
         {showPlanUpgradeModal && (
           <div
             className="fixed inset-0 z-[130] flex items-start sm:items-center justify-center bg-black/70 p-3 sm:p-4 pt-6 sm:pt-4"
@@ -1682,6 +1712,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
+      {avisoModuloModal}
       {/* ✅ Modal de upgrade do Plano (Prata → Diamante) */}
       {showPlanUpgradeModal && (
         <div
@@ -1858,6 +1889,48 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           <div className="p-3 space-y-2 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 148px)' }}>
+            {/* Adicionais que a barbearia ainda não tem: ficam à vista toda vez que o dono abre os ajustes.
+                Cartão claro, com a cor de cada texto escrita. Some enquanto ele está usando a busca. */}
+            {modulosQueFaltam.length > 0 && adminSearchTokens.length === 0 ? (
+              <div
+                className="rounded-2xl p-3"
+                style={{ background: 'linear-gradient(180deg,#FFF4D6 0%,#FFFFFF 70%)', border: '2px dashed #F5A524' }}
+              >
+                <div className="text-[13px] font-black leading-snug text-gray-900">🔥 Você ainda não tem</div>
+                <div className="text-[11px] leading-snug text-gray-600">Toque para ativar na sua barbearia.</div>
+                <div className="mt-2.5 space-y-2">
+                  {modulosQueFaltam.map((m) => (
+                    <button
+                      key={`falta-${m.key}`}
+                      type="button"
+                      onClick={() => setAvisoModulo(m.key)}
+                      className="flex w-full items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-2.5 text-left shadow-sm transition hover:border-emerald-500"
+                    >
+                      <img
+                        src={m.imagem}
+                        alt=""
+                        width={44}
+                        height={44}
+                        className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                        style={{ background: '#0B1711' }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-extrabold leading-snug text-gray-900">{m.nome}</span>
+                        <span className="mt-0.5 block text-[12px] font-bold leading-snug text-emerald-700">
+                          + R$ {precoEmReais(m.precoCents)}/mês
+                        </span>
+                      </span>
+                      <span
+                        className="shrink-0 rounded-lg px-3 py-2 text-[12px] font-extrabold text-white"
+                        style={{ background: '#0A7C55' }}
+                      >
+                        Ativar
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {adminMenuPanelRows.map((entry) => {
               if (entry.kind === 'heading') {
                 return (
@@ -1902,7 +1975,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                         {ADMIN_MENU_FRIENDLY[item.id]?.label || item.label}
                       </div>
                       <div className={`text-[11px] mt-0.5 ${item.isActive ? 'opacity-70' : isLight ? 'text-gray-500' : 'text-white/50'}`}>
-                        {isPlanLocked ? 'Recurso do plano Diamante' : isOnboardingLocked ? 'Bloqueado pelo passo a passo' : ADMIN_MENU_FRIENDLY[item.id]?.description || mobileDescriptions[item.id] || 'Abrir opção administrativa'}
+                        {isPlanLocked ? textoDoBloqueio(item.id) : isOnboardingLocked ? 'Bloqueado pelo passo a passo' : ADMIN_MENU_FRIENDLY[item.id]?.description || mobileDescriptions[item.id] || 'Abrir opção administrativa'}
                       </div>
                     </div>
                     <ChevronRight className="h-4 w-4 opacity-50" />
@@ -1939,7 +2012,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                       {ADMIN_MENU_FRIENDLY[item.id]?.label || item.label}
                     </div>
                     <div className={`text-[11px] mt-0.5 ${item.isActive ? 'opacity-70' : isLight ? 'text-gray-500' : 'text-white/50'}`}>
-                      {isPlanLocked ? 'Recurso do plano Diamante' : isOnboardingLocked ? 'Bloqueado pelo passo a passo' : ADMIN_MENU_FRIENDLY[item.id]?.description || item.description}
+                      {isPlanLocked ? textoDoBloqueio(item.id) : isOnboardingLocked ? 'Bloqueado pelo passo a passo' : ADMIN_MENU_FRIENDLY[item.id]?.description || item.description}
                     </div>
                   </div>
                   <ChevronRight className="h-4 w-4 opacity-50" />
