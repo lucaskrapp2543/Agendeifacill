@@ -41,7 +41,10 @@ export interface ModuloInfo {
   semEle: string;
   /** O que o adicional faz, em poucas palavras cada (vira "etiquetas" na tela). */
   itens: string[];
-  /** Imagem do adicional (em public/lp, gerada em 28/11/2026). */
+  /**
+   * Imagem do adicional (em public/lp, gerada em 28/11/2026).
+   * Para trocar uma imagem, usar NOME NOVO (v3, v4...): o site guarda .webp por 1 ano no navegador.
+   */
   imagem: string;
   /** Selo de destaque, se tiver (ex.: "Mais usado"). */
   destaque?: string;
@@ -67,7 +70,7 @@ export const MODULOS: readonly ModuloInfo[] = [
       'Aviso de cancelamento',
       'Responde com seu link',
     ],
-    imagem: '/lp/adicional-whatsapp-v1.webp',
+    imagem: '/lp/adicional-whatsapp-v2.webp',
     destaque: 'Mais usado',
     precoCents: 1500,
   },
@@ -80,7 +83,7 @@ export const MODULOS: readonly ModuloInfo[] = [
     resumo: 'Seu cliente paga por mês e você tem dinheiro certo todo mês.',
     semEle: 'Sem ele, você não vende plano mensal pelo sistema.',
     itens: ['Planos mensais', 'Controle dos atendimentos', 'Renda todo mês'],
-    imagem: '/lp/adicional-assinatura-v1.webp',
+    imagem: '/lp/adicional-assinatura-v2.webp',
     precoCents: 1000,
   },
   {
@@ -92,7 +95,7 @@ export const MODULOS: readonly ModuloInfo[] = [
     resumo: 'Venda pomada, shampoo e bebida junto com o corte.',
     semEle: 'Sem ele, produto vendido não entra no sistema.',
     itens: ['Cadastro de produtos', 'Controle de estoque', 'Venda na comanda'],
-    imagem: '/lp/adicional-estoque-v1.webp',
+    imagem: '/lp/adicional-estoque-v2.webp',
     precoCents: 990,
   },
 ];
