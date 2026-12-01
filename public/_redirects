@@ -29,6 +29,12 @@
 /api/cancel-appointment             /.netlify/functions/cancel-appointment           200
 /api/whatsapp/*                     https://agendei-api-1w1w.onrender.com/api/whatsapp/:splat 200
 
+# Página de apresentação (demonstração sem login, dados de mentira).
+# Montada por: node demo-offline/montar-apresentacao.mjs  ->  public/apresentacao
+# Arquivo que existe é entregue direto; o resto abre o index da apresentação.
+/apresentacao      /apresentacao/index.html   200
+/apresentacao/*    /apresentacao/index.html   200
+
 # Redirecionar todas as outras rotas para index.html para suportar client-side routing
 # Isso permite que o React Router gerencie as rotas no lado do cliente
 /*    /index.html   200 

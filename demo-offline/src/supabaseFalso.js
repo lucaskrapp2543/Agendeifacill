@@ -11,7 +11,18 @@
 // ════════════════════════════════════════════════════════════════════════
 import { montarBanco, EST_ID, EST_CODE, OWNER_ID, PROFS } from './semente.js';
 
+// Página de apresentação (agendeifacil.com/apresentacao): mora dentro de uma
+// pasta do site. No tablet (offline) AP fica vazio e nada muda.
+const AP = (typeof window !== 'undefined' && window.__AF_APRESENTACAO__) || null;
+const BASE = AP ? AP.base : '';
+const caminhoAtual = () => (AP && window.__afLoc ? window.__afLoc.pathname : window.location.pathname);
+const irPara = (destino) => { if (AP && window.__afLoc) window.__afLoc.href = destino; else window.location.href = destino; };
+
 const CHAVE_MUDANCAS = 'af_demo_offline_mudancas_v1';
+const CHAVE_MUDANCAS_NO_NAVEGADOR = (AP ? 'afdemo:' : '') + CHAVE_MUDANCAS;
+// Quem quiser saber que o banco mudou (a camada da apresentação usa isto).
+const ouvintesDoBanco = new Set();
+const avisarMudanca = (m, deFora) => { ouvintesDoBanco.forEach((f) => { try { f(m, deFora); } catch { /* ignora */ } }); };
 const CHAVE_SESSAO = 'agendafacil_auth_token';
 const GUEST_ID = 'c11e0000-0000-4000-8000-00000000c001';
 
@@ -36,15 +47,24 @@ function carregar() { db = montarBanco(); mudancas = lerMudancas(); mudancas.for
 function registrar(m) {
   aplicar(m); mudancas.push(m); aplicadas = mudancas.length;
   try { localStorage.setItem(CHAVE_MUDANCAS, JSON.stringify(mudancas)); } catch { /* aparelho sem espaço: segue só na memória */ }
+  avisarMudanca(m, false);
 }
 carregar();
 // Outra aba (ex.: o link do cliente) mudou algo: esta aba acompanha.
-window.addEventListener('storage', (e) => {
-  if (e.key !== CHAVE_MUDANCAS) return;
+function acompanharOutraAba() {
   const novas = lerMudancas();
-  if (novas.length < aplicadas) { carregar(); return; }
-  novas.slice(aplicadas).forEach(aplicar); mudancas = novas; aplicadas = novas.length;
+  if (novas.length === aplicadas) return;
+  if (novas.length < aplicadas) { carregar(); avisarMudanca(null, true); return; }
+  const chegaram = novas.slice(aplicadas);
+  chegaram.forEach(aplicar); mudancas = novas; aplicadas = novas.length;
+  chegaram.forEach((m) => avisarMudanca(m, true));
+}
+window.addEventListener('storage', (e) => {
+  if (e.key !== CHAVE_MUDANCAS_NO_NAVEGADOR) return;
+  acompanharOutraAba();
 });
+// Voltou para esta tela pelo botão "voltar" do navegador: confere se algo mudou.
+window.addEventListener('pageshow', (e) => { if (e.persisted) acompanharOutraAba(); });
 
 // ── Comparações ───────────────────────────────────────────────────────────
 const ehDataHora = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v);
@@ -151,7 +171,7 @@ function aoInserir(t, row) {
 function depoisDeInserir(t, row) {
   if (t !== 'appointments') return;
   const pro = PROFS.find((p) => p[0] === row.professional);
-  registrar({ t: 'establishment_notifications', op: 'ins', row: { id: novoId(), establishment_id: row.establishment_id, type: 'new_appointment', title: 'Novo Agendamento!', message: `${row.client_name || 'Cliente'} agendou ${row.service || ''} para ${row.appointment_date} às ${row.appointment_time}${pro ? ' com ' + pro[1] : ''}`, appointment_id: row.id, read: false, created_at: agoraIso() } });
+  registrar({ t: 'establishment_notifications', op: 'ins', row: { id: novoId(), establishment_id: row.establishment_id, type: 'new_appointment', title: 'Novo Agendamento!', message: `${row.client_name || 'Cliente'} agendou ${row.service || ''} para ${String(row.appointment_date || '').split('-').reverse().join('/')} às ${row.appointment_time}${pro ? ' com ' + pro[1] : ''}`, appointment_id: row.id, read: false, created_at: agoraIso() } });
 }
 function depoisDeApagar(t, row) {
   if (t !== 'appointments') return;
@@ -290,7 +310,7 @@ function rpc(nome, args) {
 const usuario = (id, email, role, extra) => ({ id, email, aud: 'authenticated', role: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: { role, email, ...(extra || {}) }, created_at: '2026-01-10T12:00:00Z', updated_at: '2026-01-10T12:00:00Z' });
 const sessaoDe = (user) => ({ access_token: 'offline', refresh_token: 'offline', token_type: 'bearer', expires_in: 315360000, expires_at: Math.floor(Date.now() / 1000) + 315360000, user });
 const DONO = usuario(OWNER_ID, 'apresentacao@agendeifacil.offline', 'establishment', { full_name: 'Barbearia Teste 2027', establishment_name: 'Barbearia Teste 2027' });
-const telaDeCliente = () => /^\/(booking|view-appointments|client|agendar|b\/)/.test(window.location.pathname);
+const telaDeCliente = () => /^\/(booking|view-appointments|client|agendar|b\/)/.test(caminhoAtual());
 let sessao = null;
 const ouvintes = new Set();
 function definirSessao(s, evento) {
@@ -331,7 +351,7 @@ const storage = {
     download: async () => ({ data: null, error: { message: 'Indisponível na apresentação offline' } }),
     createSignedUrl: async (caminho) => ({ data: { signedUrl: enviados[`${balde}/${caminho}`] || '' }, error: null }),
     createSignedUrls: async (lista) => ({ data: (lista || []).map((c) => ({ path: c, signedUrl: enviados[`${balde}/${c}`] || '' })), error: null }),
-    getPublicUrl: (caminho) => ({ data: { publicUrl: enviados[`${balde}/${caminho}`] || `/demo-fotos/${String(caminho).split('/').pop()}` } }),
+    getPublicUrl: (caminho) => ({ data: { publicUrl: enviados[`${balde}/${caminho}`] || `${BASE}/demo-fotos/${String(caminho).split('/').pop()}` } }),
   }),
   listBuckets: async () => ({ data: [{ name: 'establishment-photos' }, { name: 'establishment-assets' }], error: null }),
   createBucket: async () => ({ data: {}, error: null }),
@@ -360,9 +380,10 @@ window.fetch = async (entrada, opcoes) => {
   let u = null;
   try { u = new URL(url, window.location.href); } catch { u = null; }
   const mesmaOrigem = !!u && u.origin === window.location.origin;
-  const ehApi = !!u && (/^\/(api|\.netlify)\//.test(u.pathname) || u.pathname.startsWith('/storage/v1/') || u.pathname.startsWith('/rest/v1/') || u.pathname.startsWith('/auth/v1/'));
+  const caminho = u ? (BASE && (u.pathname === BASE || u.pathname.startsWith(BASE + '/')) ? (u.pathname.slice(BASE.length) || '/') : u.pathname) : '';
+  const ehApi = !!u && /^\/(api|\.netlify|auth|rest|storage|functions|realtime|graphql)\//.test(caminho);
   if (u && (!mesmaOrigem || ehApi)) {
-    if (/whatsapp/i.test(u.pathname)) return json({ ok: true, success: true, status: 'disconnected', connected: false, phone: null, connected_at: null, last_seen: null });
+    if (/whatsapp/i.test(caminho)) return json({ ok: true, success: true, status: 'disconnected', connected: false, phone: null, connected_at: null, last_seen: null });
     return json({ ok: true, success: true, offline: true });
   }
   return fetchOriginal(entrada, opcoes);
@@ -384,9 +405,9 @@ function montarFaixa() {
   const botoes = [];
   const botao = (texto, acao) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; b.onclick = acao; caixa.appendChild(b); botoes.push(b); return b; };
   // Num app instalado no tablet não existe barra de endereço: estes botões trocam de tela.
-  botao('Painel', () => { window.location.href = '/dashboard/establishment'; });
-  botao('Link do cliente', () => { window.location.href = `/booking/${EST_CODE}`; });
-  botao('↺ Recomeçar', () => { if (window.confirm('Apagar tudo que foi feito nesta apresentação e voltar ao começo?')) { try { localStorage.removeItem(CHAVE_MUDANCAS); } catch { /* ignora */ } window.location.href = '/dashboard/establishment'; } });
+  botao('Painel', () => { irPara('/dashboard/establishment'); });
+  botao('Link do cliente', () => { irPara(`/booking/${EST_CODE}`); });
+  botao('↺ Recomeçar', () => { if (window.confirm('Apagar tudo que foi feito nesta apresentação e voltar ao começo?')) { try { localStorage.removeItem(CHAVE_MUDANCAS); } catch { /* ignora */ } irPara('/dashboard/establishment'); } });
   // Toque em "Apresentação" encolhe/abre a faixa (para não cobrir a tela).
   let aberta = true;
   try { aberta = sessionStorage.getItem('af_demo_faixa') !== 'fechada'; } catch { /* ignora */ }
@@ -401,9 +422,10 @@ function montarFaixa() {
 }
 // Aviso de "primeira visita" da agenda: já vem dispensado na apresentação.
 try { localStorage.setItem(`appointments_intro_dismissed_${OWNER_ID}_${EST_ID}`, 'true'); } catch { /* ignora */ }
-if (document.body) montarFaixa(); else window.addEventListener('DOMContentLoaded', montarFaixa);
+// Na página de apresentação do site quem cuida dos avisos é src/apresentacao.js.
+if (!AP) { if (document.body) montarFaixa(); else window.addEventListener('DOMContentLoaded', montarFaixa); }
 
-window.__afDemoOffline = { banco: () => db, mudancas: () => mudancas };
+window.__afDemoOffline = { banco: () => db, mudancas: () => mudancas, rpc: RPC, aoMudar: (f) => { ouvintesDoBanco.add(f); return () => ouvintesDoBanco.delete(f); }, registrar, recarregar: () => { carregar(); avisarMudanca(null, true); } };
 
 export const createClient = () => cliente;
 export class SupabaseClient {}

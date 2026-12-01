@@ -11,7 +11,9 @@ export const DIA_FIXO = '2027-12-17';
 
 const pad = (n) => String(n).padStart(2, '0');
 const uid = (grupo, n) => `d0000000-${String(grupo).padStart(4, '0')}-4000-8000-${Number(n).toString(16).padStart(12, '0')}`;
-const foto = (nome) => `/demo-fotos/${nome}.webp`;
+// Na página de apresentação do site as fotos moram em /apresentacao/demo-fotos.
+const AP = (typeof window !== 'undefined' && window.__AF_APRESENTACAO__) || null;
+const foto = (nome) => `${AP ? AP.base : ''}/demo-fotos/${nome}.webp`;
 
 export const PROFS = [
   ['b1a7c0de-0001-4a11-8a01-2027000000a1', 'Rafael Costa', 50],
@@ -89,7 +91,7 @@ export function montarBanco() {
     use_mercadopago_subscription_pix: false, plan_prata_active: false, fila_espera_ativa: false, fila_espera_fechada: false, show_subscriptions_fullpage: false,
     deleted_professionals: [], second_unit_booking_code: '', booking_min_advance_hours: 0, closed_time_enabled: false, hide_from_top10_ranking: true,
     limit_client_pending_booking: false, hide_booking_reviews: false, booking_min_advance_minutes: 0, booking_chat_enabled: true, custom_amenities: [],
-    booking_simple_page_enabled: false, stripe_connect_details_submitted: false, stripe_charges_enabled: false, stripe_payouts_enabled: false, use_stripe_subscription: false,
+    booking_simple_page_enabled: !!AP, stripe_connect_details_submitted: false, stripe_charges_enabled: false, stripe_payouts_enabled: false, use_stripe_subscription: false,
     booking_min_cancel_minutes: 180, skip_client_whatsapp_booking_nudge: false, auto_complete_services_enabled: true, client_afcoins_enabled: false,
     daily_morning_message_enabled: false, cobrar_taxa_maquininha_cliente: false, advance_payment_percentage: 100, continuous_subscription_enabled: false,
     has_mercadopago: false, online_payment_blocked_by_admin: true, no_show_policy_enabled: false, no_show_policy: 'retain_50',
@@ -207,5 +209,17 @@ export function montarBanco() {
   });
 
   db.establishment_notifications = [];
+  // Página de apresentação do site: o sino já vem com alguns avisos de mentira.
+  if (AP) {
+    const agoraMs = Date.now();
+    const haMin = (min) => new Date(agoraMs - min * 60000).toISOString();
+    const doDia = db.appointments.filter((a) => a.appointment_date === DIA_FIXO && a.status === 'confirmed');
+    [[2, 4, false], [9, 17, false], [15, 38, false], [21, 95, true], [27, 180, true], [30, 320, true]].forEach(([i, min, lida], n) => {
+      const ag = doDia[i % doDia.length];
+      if (!ag) return;
+      const pro = PROFS.find((p) => p[0] === ag.professional);
+      db.establishment_notifications.push({ id: uid(10, n + 1), establishment_id: EST_ID, type: 'new_appointment', title: 'Novo Agendamento!', message: `${ag.client_name} agendou ${ag.service} para ${ag.appointment_date.split('-').reverse().join('/')} às ${ag.appointment_time}${pro ? ' com ' + pro[1] : ''}`, appointment_id: ag.id, read: lida, created_at: haMin(min) });
+    });
+  }
   return db;
 }

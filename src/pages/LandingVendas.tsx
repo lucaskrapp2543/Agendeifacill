@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Crown,
+  Eye,
   Headphones,
   Loader2,
   Lock,
@@ -40,6 +41,7 @@ import {
   QrCode,
   Scissors,
   ShieldCheck,
+  Smartphone,
   Users,
   Volume2,
   VolumeX,
@@ -1478,6 +1480,31 @@ const LandingVendas = () => {
                     linha="Veja o que vem junto e o preço de hoje"
                     onClick={irParaOferta}
                   />
+                  {/* Demonstração sem cadastro: o visitante mexe no sistema de mentira e testa as 3 páginas
+                      de agendamento. Ela mora em public/apresentacao, fora das rotas deste app, por isso
+                      é <a> comum (carrega a página inteira) e não <Link>. */}
+                  <div className="afv-ver">
+                    <a href="/apresentacao" className="afv-ver-btn">
+                      <span className="afv-ver-ico" aria-hidden="true">
+                        <Eye size={20} />
+                      </span>
+                      <span className="afv-ver-txt">
+                        <span className="afv-ver-main">Veja como é o sistema por dentro</span>
+                        <span className="afv-ver-sub">Mexa à vontade, sem cadastro</span>
+                      </span>
+                      <ChevronRight className="afv-ver-seta" size={20} aria-hidden="true" />
+                    </a>
+                    <a href="/apresentacao/paginas" className="afv-ver-btn">
+                      <span className="afv-ver-ico" aria-hidden="true">
+                        <Smartphone size={20} />
+                      </span>
+                      <span className="afv-ver-txt">
+                        <span className="afv-ver-main">Veja como são as páginas de agendamento</span>
+                        <span className="afv-ver-sub">Teste como se fosse o seu cliente</span>
+                      </span>
+                      <ChevronRight className="afv-ver-seta" size={20} aria-hidden="true" />
+                    </a>
+                  </div>
                   <ul className="afv-checks">
                     <li>
                       <Check size={16} strokeWidth={3} /> Cliente não baixa app
@@ -2231,6 +2258,7 @@ const CSS = `
  .afv-hero-cta{grid-area:cta;align-self:start;text-align:left}
  .afv-hero .afv-lead{margin-left:0}
  .afv-hero-cta .afv-cta{margin-left:0}
+ .afv-hero-cta .afv-ver{margin-left:0}
  .afv-hero-cta .afv-checks{justify-content:flex-start}
  .afv-trava-aviso{display:flex}
 }
@@ -2247,6 +2275,16 @@ const CSS = `
 .afv-cta:focus-visible,.afv-ghost:focus-visible,.afv-enter:focus-visible,.afv-faq-q:focus-visible,.afv-play:focus-visible,.afv-prova-midia:focus-visible,.afv-wa:focus-visible{outline:3px solid var(--gold-l);outline-offset:3px}
 .afv .afv-cta-main{position:relative;z-index:1;font-family:'Space Grotesk',Inter,sans-serif;font-size:18px;font-weight:700;letter-spacing:-.01em;line-height:1.2;color:#1A1200}
 .afv .afv-cta-sub{position:relative;z-index:1;font-size:13px;font-weight:500;line-height:1.3;color:rgba(26,18,0,.78)}
+.afv-ver{display:grid;gap:10px;width:100%;max-width:440px;margin:14px auto 0}
+.afv-ver-btn{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:11px 12px 11px 13px;border-radius:14px;border:1.5px solid rgba(244,194,71,.6);background:rgba(244,194,71,.08);color:var(--cream);text-align:left;text-decoration:none;transition:background .2s ease,border-color .2s ease,transform .2s ease}
+.afv-ver-btn:hover{background:rgba(244,194,71,.16);border-color:var(--gold)}
+.afv-ver-btn:active{transform:scale(.985)}
+.afv-ver-btn:focus-visible{outline:3px solid var(--gold-l);outline-offset:3px}
+.afv-ver-ico{flex:0 0 auto;width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:rgba(244,194,71,.18);color:var(--gold-l)}
+.afv-ver-txt{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.afv .afv-ver-main{font-family:'Space Grotesk',Inter,sans-serif;font-size:15.5px;font-weight:700;letter-spacing:-.01em;line-height:1.25;color:var(--cream)}
+.afv .afv-ver-sub{font-size:12.5px;font-weight:500;line-height:1.3;color:var(--cream2)}
+.afv-ver-seta{flex:0 0 auto;color:var(--gold-l)}
 .afv-ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:11px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:var(--cream);font-size:14px;font-weight:600;line-height:1.3;text-align:center;transition:background .2s,border-color .2s}
 .afv-ghost:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.26)}
 

@@ -1,17 +1,19 @@
 // Grava mini vídeos da barbearia de apresentação (versão offline, dados de mentira)
 // usando o Chrome que já está no computador. Não instala nada e não toca no site de verdade.
-// Uso: node gravar.mjs <agenda|cliente> <pasta de saída> [--so-olhar]
+// Uso: node gravar.mjs <agenda|cliente|whatsapp|simples> <pasta de saída> [--so-olhar]
+// Para gravar da página de apresentação do site (em vez da versão do tablet), aponte o endereço:
+//   AF_GRAVAR_BASE=http://localhost:4191/apresentacao node demo-offline/gravar-mini-videos.mjs simples <pasta>
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const BASE = 'http://localhost:4175';
+const BASE = String(process.env.AF_GRAVAR_BASE || 'http://localhost:4175').replace(/\/+$/, '');
 const qual = process.argv[2];
 const saida = path.resolve(process.argv[3]);
 const SO_OLHAR = process.argv.includes('--so-olhar');
-const PORTA = { agenda: 9333, cliente: 9334, whatsapp: 9335 }[qual];
-if (!PORTA) throw new Error('Use: agenda | cliente | whatsapp');
+const PORTA = { agenda: 9333, cliente: 9334, whatsapp: 9335, simples: 9336 }[qual];
+if (!PORTA) throw new Error('Use: agenda | cliente | whatsapp | simples');
 const perfil = path.join(saida, `perfil-${qual}-${Date.now()}`);
 const quadros = path.join(saida, `quadros-${qual}`);
 fs.rmSync(quadros, { recursive: true, force: true });
@@ -139,6 +141,18 @@ await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
 // Na agenda offline a comanda mostra o dia anterior no fuso do Brasil (defeito só da demonstração); em UTC sai o dia certo.
 await cdp('Emulation.setTimezoneOverride', { timezoneId: qual === 'agenda' ? 'UTC' : 'America/Sao_Paulo' });
 await cdp('Page.addScriptToEvaluateOnNewDocument', { source: INJETAR });
+if (qual === 'simples') {
+  const RELOGIO_SIMPLES = `(() => {
+    const D = Date;
+    const desloc = new D(2027, 11, 17, 8, 30, 0).getTime() - D.now();
+    class F extends D {
+      constructor(...a) { if (a.length === 0) super(D.now() + desloc); else super(...a); }
+      static now() { return D.now() + desloc; }
+    }
+    window.Date = F;
+  })()`;
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: RELOGIO_SIMPLES });
+}
 if (qual === 'whatsapp') {
   // A barbearia de apresentação tem a agenda presa na sexta 17/12/2027. A conversa lista os próximos
   // dias a partir de "hoje"; com o relógio da gravação em 15/12/2027 a lista mostra a própria sexta 17/12.
@@ -363,9 +377,59 @@ async function roteiroWhatsapp() {
   return pararGravacao();
 }
 
+async function roteiroSimples() {
+  await abrir('/booking/8549/af');
+  await aguarda(`window.__botaoQue && window.__botaoQue(/^Come\\u00e7ar agendamento/)`, 25000, 'página simples');
+  await dorme(1500);
+  await js(`window.scrollTo(0, 0)`);
+  await comecarGravacao();
+  await dorme(1400);
+  await tocar(`window.__botaoQue(/^Come\\u00e7ar agendamento/)`, { depois: 300 });
+
+  const campoVisivel = `[...document.querySelectorAll('input')].find((e) => e.offsetParent && e.type !== 'checkbox' && e.type !== 'radio' && !e.disabled)`;
+  await aguarda(campoVisivel, 8000, 'campo do nome');
+  await dorme(800);
+  await tocar(campoVisivel, { depois: 250 });
+  await digitar('Pedro Henrique');
+  await dorme(300);
+  await tocar(`window.__botaoQue(/^Pr\\u00f3ximo/)`, { depois: 300 });
+
+  await aguarda(`/Passo 2/.test(document.body.innerText)`, 8000, 'passo do telefone');
+  await dorme(700);
+  await tocar(campoVisivel, { depois: 250 });
+  await digitar('21999990000', 55);
+  await dorme(300);
+  await tocar(`window.__botaoQue(/^Pr\\u00f3ximo/)`, { depois: 300 });
+
+  await aguarda(`window.__botaoQue(/^Thiago Santos/)`, 8000, 'profissionais');
+  await dorme(900);
+  await tocar(`window.__botaoQue(/^Thiago Santos/)`, { depois: 300 });
+
+  await aguarda(`window.__botaoQue(/^Corte Degrad/)`, 8000, 'serviços');
+  await dorme(900);
+  await tocar(`window.__botaoQue(/^Corte Degrad/)`, { depois: 450 });
+  await tocar(`window.__botaoQue(/^Continuar/)`, { depois: 300 });
+
+  await aguarda(`window.__botaoQue(/^Hoje/)`, 8000, 'dias');
+  await dorme(900);
+  await tocar(`window.__botaoQue(/^Hoje/)`, { depois: 300 });
+  // Na página simples quase tudo aparece RESERVADO; 12:00 é um dos horários livres da barbearia de mentira.
+  await aguarda(`window.__botao('12:00')`, 10000, 'horários');
+  await dorme(1100);
+  await tocar(`window.__botao('12:00')`, { depois: 400 });
+  await tocar(`window.__botaoQue(/^Confirmar hor/)`, { depois: 300 });
+
+  await aguarda(`window.__botao('Confirmar agendamento')`, 8000, 'resumo');
+  await dorme(1400);
+  await tocar(`window.__botao('Confirmar agendamento')`, { depois: 300 });
+  await aguarda(`document.body.innerText.includes('Agendamento confirmado!')`, 12000, 'confirmação');
+  await dorme(2800);
+  if (SO_OLHAR) console.log(await js(`document.body.innerText.replace(/\\s+/g, ' ').slice(-330)`));
+  return pararGravacao();
+}
 let codigo = 0;
 try {
-  const roteiros = { agenda: roteiroAgenda, cliente: roteiroCliente, whatsapp: roteiroWhatsapp };
+  const roteiros = { agenda: roteiroAgenda, cliente: roteiroCliente, whatsapp: roteiroWhatsapp, simples: roteiroSimples };
   const fim = await roteiros[qual]();
   // Lista para o ffmpeg: cada quadro fica na tela até o próximo chegar.
   const linhas = [];

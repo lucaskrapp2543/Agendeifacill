@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(aqui, '..');
 
-const TROCAS = {
+export const TROCAS = {
   'src/components/CacheBuster.tsx': 'export const CacheBuster = () => null;',
   'src/components/UpdateNotification.tsx': 'export const UpdateNotification = () => null;',
   'src/components/PWARedirect.tsx': 'export const PWARedirect = () => null;',
@@ -27,13 +27,13 @@ const TROCAS = {
   'src/utils/autoCacheCleaner.ts': 'export const performHealthCheck = () => ({ isHealthy: true, healthy: true, issues: [] }); export const autoCleanup = async () => {}; export const detectLoadProblems = () => false; export const startAutoMonitoring = () => {}; export const aggressiveInitialCheck = () => false; export const initializeAutoCleanup = () => {};',
 };
 
-function trocarPecas() {
+export function trocarPecas(trocas = TROCAS) {
   return {
     name: 'af-demo-trocar-pecas',
     enforce: 'pre',
     load(id) {
       const limpo = id.split('?')[0].replace(/\\/g, '/');
-      for (const [fim, codigo] of Object.entries(TROCAS)) {
+      for (const [fim, codigo] of Object.entries(trocas)) {
         if (limpo.endsWith('/' + fim)) return codigo;
       }
       return null;
