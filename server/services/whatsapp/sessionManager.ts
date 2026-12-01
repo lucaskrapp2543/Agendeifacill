@@ -1,4 +1,4 @@
-import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, fetchLatestWaWebVersion, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import fs from 'fs/promises';
 import path from 'path';
 import QRCode from 'qrcode';
@@ -15,6 +15,68 @@ type SessionManagerOptions = {
   /** Mensagens recebidas (evento messages.upsert). O handler NUNCA pode lançar erro. */
   onInboundMessages?: (userId: string, socket: any, upsert: any) => void;
 };
+
+// ⚠️ QUEDA GERAL DE 01/12/2026 — todos os WhatsApps caíram juntos (erro 405, "Connection Failure").
+// O Baileys anuncia ao WhatsApp uma versão do WhatsApp Web que vem ESCRITA dentro da biblioteca e
+// só muda quando a biblioteca é atualizada. Quando o WhatsApp sobe a versão mínima aceita, ele
+// recusa TODAS as conexões de uma vez: sessão já conectada não volta e QR novo nem aparece.
+// As sessões salvas NÃO se perdem — é só a "porta de entrada" que recusa.
+//
+// Conserto: antes de conectar, perguntar ao próprio WhatsApp qual é a versão atual e anunciar essa.
+// - A resposta vale por 10 minutos (não consulta a cada sessão).
+// - Se a consulta falhar: usa a última que deu certo; se nunca deu certo, usa a versão de reserva
+//   abaixo (conferida em 01/12/2026, mais nova que a da biblioteca) e tenta de novo em 1 minuto.
+// - NUNCA lança erro: erro aqui impediria a conexão de todo mundo.
+type WaVersao = [number, number, number];
+const WA_VERSAO_RESERVA: WaVersao = [2, 3000, 1056699981];
+const WA_VERSAO_VALE_POR_MS = 10 * 60_000;
+const WA_VERSAO_TENTAR_DE_NOVO_MS = 60_000;
+const WA_VERSAO_ESPERA_MAX_MS = 6_000;
+let waVersaoBoa: WaVersao | null = null; // última resposta válida do WhatsApp
+let waVersaoAtual: WaVersao = WA_VERSAO_RESERVA; // a que está sendo anunciada
+let waVersaoProximaConsulta = 0;
+let waVersaoConsultando: Promise<WaVersao> | null = null;
+
+async function consultarVersaoDoWhatsApp(): Promise<WaVersao> {
+  try {
+    const resposta: any = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(WA_VERSAO_ESPERA_MAX_MS) });
+    const v = resposta?.version;
+    const valida =
+      resposta?.isLatest === true &&
+      Array.isArray(v) &&
+      v.length === 3 &&
+      v.every((n: unknown) => Number.isInteger(n) && Number(n) > 0);
+    if (!valida) {
+      throw new Error(String(resposta?.error?.message || resposta?.error || 'resposta sem versão'));
+    }
+    const nova: WaVersao = [Number(v[0]), Number(v[1]), Number(v[2])];
+    if (!waVersaoBoa || waVersaoBoa.join('.') !== nova.join('.')) {
+      console.log(`[whatsapp/versao] versão atual do WhatsApp Web: ${nova.join('.')}`);
+    }
+    waVersaoBoa = nova;
+    waVersaoAtual = nova;
+    waVersaoProximaConsulta = Date.now() + WA_VERSAO_VALE_POR_MS;
+  } catch (error) {
+    waVersaoAtual = waVersaoBoa || WA_VERSAO_RESERVA;
+    waVersaoProximaConsulta = Date.now() + WA_VERSAO_TENTAR_DE_NOVO_MS;
+    console.warn(
+      `[whatsapp/versao] não consegui consultar a versão do WhatsApp Web (${String((error as any)?.message || error)}). Usando ${waVersaoAtual.join('.')}.`
+    );
+  }
+  return waVersaoAtual;
+}
+
+async function versaoAtualDoWhatsApp(): Promise<WaVersao> {
+  if (Date.now() < waVersaoProximaConsulta) return waVersaoAtual;
+  if (waVersaoConsultando) return waVersaoConsultando;
+  // Uma consulta só, mesmo com dezenas de sessões reconectando ao mesmo tempo.
+  const consulta = consultarVersaoDoWhatsApp();
+  waVersaoConsultando = consulta;
+  void consulta.finally(() => {
+    if (waVersaoConsultando === consulta) waVersaoConsultando = null;
+  });
+  return consulta;
+}
 
 export class WhatsAppSessionManager {
   private sockets = new Map<string, SocketMapValue>();
@@ -194,6 +256,10 @@ export class WhatsAppSessionManager {
     const userId = String(userIdRaw || '').trim();
     if (!userId) throw new Error('userId é obrigatório para conectar WhatsApp.');
 
+    // Versão do WhatsApp Web a anunciar (ver aviso de 01/12/2026 no topo do arquivo).
+    // Fica ANTES de conferir se já existe conexão, para não abrir espaço entre conferir e criar.
+    const waVersion = await versaoAtualDoWhatsApp();
+
     const existing = this.sockets.get(userId);
     if (existing?.socket) {
       // Conexão de pé e autenticada: devolve como está. NUNCA derrubar — é o
@@ -232,6 +298,7 @@ export class WhatsAppSessionManager {
     const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
 
     const socket = makeWASocket({
+      version: waVersion,
       auth: state,
       printQRInTerminal: false,
       browser: Browsers.windows('Chrome'),
