@@ -21,6 +21,7 @@ import {
 import { AFCOIN_POINTS_LOCAL, AFCOIN_POINTS_ONLINE, isLocalAfcoinPaymentMethod } from '../utils/appointmentPayment';
 import { checkMonthlyLimit } from '../utils/monthlyLimitValidation';
 import { assinanteSoNaSemanaAtual, checkSubscriberWeekRules, diaEstaNaSemanaAtual } from '../utils/subscriberWeekRules';
+import { PENDING_BOOKING_BLOCK_MESSAGE, validatePendingClientBookingLimit } from '../utils/pendingClientBookingValidation';
 import { resolveShowcaseDateKey } from '../utils/showcaseEstablishment';
 import {
   buildCouponPayloadFields,
@@ -173,6 +174,8 @@ const ProgressBar = ({ stepIndex, total }: { stepIndex: number; total: number })
 const BookingSimplePage = () => {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
+  // Aviso da trava "Bloquear novo agendamento se tiver pendente" (fica na tela do telefone).
+  const [travaPendenteMsg, setTravaPendenteMsg] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -382,6 +385,7 @@ const BookingSimplePage = () => {
   // Detecta assinante depois do telefone (origem: BookingChatFlow ~1250-1285)
   const handlePhoneNext = async () => {
     if (!establishment?.id) return;
+    setTravaPendenteMsg(null);
     setCheckingSubscriber(true);
     try {
       // "Ver vagas": cliente bloqueado pelo dono vê o horário como preenchido (sem falar de bloqueio).
@@ -390,6 +394,17 @@ const BookingSimplePage = () => {
         setState((s) => ({ ...s, professional: null, services: [], selectedDate: '', selectedTime: '' }));
         toast.error('Poxa, esse horário acabou de ser preenchido 😕');
         setStep('slots');
+        return;
+      }
+      // Trava "Bloquear novo agendamento se tiver pendente": avisa já aqui, antes de escolher tudo.
+      const travaPendente = await validatePendingClientBookingLimit(
+        state.clientWhatsapp,
+        String(establishment.id),
+        Boolean((establishment as any)?.limit_client_pending_booking)
+      );
+      if (!travaPendente.canBook) {
+        setTravaPendenteMsg(PENDING_BOOKING_BLOCK_MESSAGE);
+        toast.error(PENDING_BOOKING_BLOCK_MESSAGE);
         return;
       }
       const resolved = await resolveSubscriberByPhone(establishment.id, state.clientWhatsapp);
@@ -613,6 +628,20 @@ const BookingSimplePage = () => {
       if (!conflict.ok) {
         toast.error(conflict.message || 'Horário indisponível.');
         setStep('datetime');
+        return;
+      }
+
+      // Trava "Bloquear novo agendamento se tiver pendente" (Ajustes > Automações): conferência final.
+      // Mesma regra da página completa. Antes de 01/12/2026 esta página não conferia a opção.
+      const travaPendenteFinal = await validatePendingClientBookingLimit(
+        state.clientWhatsapp,
+        String(establishment.id),
+        Boolean((establishment as any)?.limit_client_pending_booking)
+      );
+      if (!travaPendenteFinal.canBook) {
+        setTravaPendenteMsg(PENDING_BOOKING_BLOCK_MESSAGE);
+        toast.error(PENDING_BOOKING_BLOCK_MESSAGE);
+        setStep('phone');
         return;
       }
 
@@ -1082,6 +1111,11 @@ const BookingSimplePage = () => {
             >
               {checkingSubscriber ? 'Verificando...' : 'Próximo'}
             </button>
+            {travaPendenteMsg ? (
+              <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold leading-snug text-amber-200">
+                {travaPendenteMsg}
+              </p>
+            ) : null}
           </div>
         )}
 

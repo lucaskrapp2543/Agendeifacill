@@ -536,8 +536,8 @@ export const ExpensesManager: React.FC<ExpensesManagerProps> = ({
 
       {/* Modal de Adicionar Despesa */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-black border border-gray-700 rounded-lg p-6 w-full max-w-md mx-4">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+          <div className="bg-black border border-gray-700 rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
             <h2 className="text-xl font-semibold text-white mb-4">Adicionar Despesa</h2>
 
             <div className="space-y-4">
@@ -624,7 +624,7 @@ export const ExpensesManager: React.FC<ExpensesManagerProps> = ({
               </div>
             </div>
 
-            <div className="flex gap-3 mt-6">
+            <div className="sticky bottom-0 z-10 -mx-6 mt-6 flex gap-3 border-t border-gray-700 bg-black px-6 py-3">
               <button
                 onClick={() => {
                   setShowAddModal(false);
@@ -654,8 +654,8 @@ export const ExpensesManager: React.FC<ExpensesManagerProps> = ({
 
       {/* Modal de Editar Despesa */}
       {showEditModal && editingExpense && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-black border border-gray-700 rounded-lg p-6 w-full max-w-md mx-4">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+          <div className="bg-black border border-gray-700 rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
             <h2 className="text-xl font-semibold text-white mb-4">Editar Despesa</h2>
 
             <div className="space-y-4">
@@ -742,7 +742,7 @@ export const ExpensesManager: React.FC<ExpensesManagerProps> = ({
               </div>
             </div>
 
-            <div className="flex gap-3 mt-6">
+            <div className="sticky bottom-0 z-10 -mx-6 mt-6 flex gap-3 border-t border-gray-700 bg-black px-6 py-3">
               <button
                 onClick={() => {
                   setShowEditModal(false);

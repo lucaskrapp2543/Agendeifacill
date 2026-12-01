@@ -2607,7 +2607,8 @@ export const AllProfessionalsAppointmentsView: React.FC<
         }
         return (
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-            <span className="truncate max-w-full text-sm font-bold text-white">{displayName}</span>
+            {/* Nome inteiro: se for comprido quebra a linha em vez de cortar com "..." */}
+            <span className="min-w-0 max-w-full break-words text-sm font-bold leading-snug text-white">{displayName}</span>
             {serviceLabelNodes}
             {avulsoEditButton}
           </div>
@@ -2655,15 +2656,20 @@ export const AllProfessionalsAppointmentsView: React.FC<
           })()
         : null;
 
+      // Nome INTEIRO sozinho na primeira linha (se for comprido quebra a linha, nunca corta com "...").
+      // Antes ele dividia a linha com os selos e era o nome que encolhia ("Isaac (A...").
+      // Os selos (repasse, assinante, vencimento, etiquetas) ficam logo abaixo. Nada foi tirado.
       const goldNameStrip = (
         <div className="rounded-lg border border-amber-400/70 bg-gradient-to-r from-amber-950/95 via-amber-900 to-yellow-950 px-2.5 py-1.5 ring-1 ring-amber-500/30 shadow-inner shadow-black/25">
-          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-            <span className="truncate text-amber-50 font-bold text-sm min-w-0 flex-1">{displayName}</span>
+          <div className="flex items-start gap-1.5 min-w-0">
+            <span className="min-w-0 flex-1 break-words text-amber-50 font-bold text-sm leading-snug">{displayName}</span>
+            {avulsoEditButton}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 min-w-0 flex-wrap">
             {subscriberRepassChip}
             {subscriberBadge}
             {subscriberEndDateChip}
             {serviceLabelNodes}
-            {avulsoEditButton}
           </div>
         </div>
       );
@@ -8028,6 +8034,9 @@ export const AllProfessionalsAppointmentsView: React.FC<
                               const statusPill = AGENDA_STATUS_PILL[String(apt.status || '')] || AGENDA_STATUS_PILL.pending;
                               const isSqueezeRow = Boolean(apt.is_squeeze);
                               const isSubscriberRow = isAgendaSubscriberAppointment(apt);
+                              // Cartão de assinante: usa sempre a arrumação empilhada (selo e valor embaixo do nome, como no celular).
+                              // Assim a faixa dourada ganha a largura toda e o nome + os selos cabem sem cortar.
+                              const stackedRow = compactRows || isSubscriberRow;
                               const rawClientName = getDisplayedClientName(apt);
                               const isCancelledRow = apt.status === 'cancelled';
 
@@ -8081,7 +8090,7 @@ export const AllProfessionalsAppointmentsView: React.FC<
                                             <span className="text-white/65"> • {getDuracaoTotalAgendamento(apt, intervaloAgendaMinutos)} min</span>
                                           </span>
                                           {/* Celular: selo e valor embaixo do nome (não cabe ao lado) */}
-                                          <span className={`mt-1 flex-wrap items-center gap-1.5 ${compactRows ? 'flex' : 'hidden'}`}>
+                                          <span className={`mt-1 flex-wrap items-center gap-1.5 ${stackedRow ? 'flex' : 'hidden'}`}>
                                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap ${statusPill.pill}`}>
                                               {statusPill.label}
                                             </span>
@@ -8091,7 +8100,7 @@ export const AllProfessionalsAppointmentsView: React.FC<
                                             <span className="ml-auto text-[10px] text-white/75 whitespace-nowrap">Detalhes ›</span>
                                           </span>
                                         </span>
-                                        <span className={`shrink-0 flex-col items-end gap-1 ${compactRows ? 'hidden' : 'flex'}`}>
+                                        <span className={`shrink-0 flex-col items-end gap-1 ${stackedRow ? 'hidden' : 'flex'}`}>
                                           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap ${statusPill.pill}`}>
                                             {statusPill.label}
                                           </span>
@@ -8100,7 +8109,7 @@ export const AllProfessionalsAppointmentsView: React.FC<
                                           </span>
                                         </span>
                                         <span
-                                          className={`shrink-0 h-8 w-8 items-center justify-center rounded-lg text-white/75 hover:bg-black/30 hover:text-white transition-colors ${compactRows ? 'hidden' : 'flex'}`}
+                                          className={`shrink-0 h-8 w-8 items-center justify-center rounded-lg text-white/75 hover:bg-black/30 hover:text-white transition-colors ${stackedRow ? 'hidden' : 'flex'}`}
                                           title="Ver detalhes"
                                         >
                                           <MoreVertical className="h-4 w-4" />

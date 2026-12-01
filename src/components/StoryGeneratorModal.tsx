@@ -242,13 +242,46 @@ async function drawStory(params: {
     ctx.fillText('Garanta seu horário pros próximos dias', W / 2, y + 300);
   } else {
     const n = professionals.length;
-    const perProfessionalHeight = (bottomStart - y) / n;
-    const rowsPerProfessional = Math.max(1, Math.min(3, Math.floor((perProfessionalHeight - 70) / 120)));
-    const maxChips = rowsPerProfessional * 3;
-    const chipW = 300;
-    const chipH = 92;
-    const gap = 24;
-    const gridW = chipW * 3 + gap * 2;
+    // Mostra TODOS os horários livres sempre que couber na imagem. Tenta primeiro os quadrinhos
+    // grandes (3 por linha) e, se não couber, usa quadrinhos menores (4, 5 ou 6 por linha).
+    // O "+N" só aparece quando nem com os menores cabe tudo (ex.: vários profissionais com o
+    // dia quase todo livre). Antes havia um limite fixo de 3 linhas, mesmo com espaço sobrando.
+    const available = bottomStart - y;
+    const gridW = 948;
+    const NAME_H = 70; // linha com o nome do profissional
+    const AFTER_GRID = 30; // respiro depois dos horários
+    const EMPTY_H = 120; // "agenda cheia hoje"
+    const LAYOUTS = [
+      { cols: 3, chipH: 92, gap: 24, font: 52, radius: 26 },
+      { cols: 4, chipH: 80, gap: 20, font: 46, radius: 22 },
+      { cols: 5, chipH: 70, gap: 16, font: 40, radius: 20 },
+      { cols: 6, chipH: 62, gap: 14, font: 34, radius: 18 },
+    ];
+    const neededHeight = (l: (typeof LAYOUTS)[number]) =>
+      professionals.reduce(
+        (sum, p) =>
+          sum +
+          NAME_H +
+          (p.freeTimes.length === 0 ? EMPTY_H : Math.ceil(p.freeTimes.length / l.cols) * (l.chipH + l.gap) + AFTER_GRID),
+        0
+      );
+    let layout = LAYOUTS.find((l) => neededHeight(l) <= available) || null;
+    let maxChips = Number.POSITIVE_INFINITY;
+    if (!layout) {
+      // Nem com os quadrinhos menores cabe tudo: usa os menores e limita as linhas por profissional.
+      layout = LAYOUTS[LAYOUTS.length - 1];
+      const fixedHeight = professionals.reduce(
+        (sum, p) => sum + NAME_H + (p.freeTimes.length === 0 ? EMPTY_H : AFTER_GRID),
+        0
+      );
+      const withTimes = Math.max(1, professionals.filter((p) => p.freeTimes.length > 0).length);
+      const maxRows = Math.max(1, Math.floor((available - fixedHeight) / withTimes / (layout.chipH + layout.gap)));
+      maxChips = maxRows * layout.cols;
+    }
+    const { cols, chipH, gap } = layout;
+    const chipFont = layout.font;
+    const chipRadius = layout.radius;
+    const chipW = (gridW - gap * (cols - 1)) / cols;
     const startX = (W - gridW) / 2;
 
     for (const professional of professionals) {
@@ -266,28 +299,30 @@ async function drawStory(params: {
         continue;
       }
 
-      const times = professional.freeTimes.slice(0, maxChips);
-      const hiddenCount = professional.freeTimes.length - times.length;
-      const chips = hiddenCount > 0 ? [...times.slice(0, maxChips - 1), `+${hiddenCount + 1}`] : times;
+      const totalTimes = professional.freeTimes.length;
+      const chips =
+        totalTimes > maxChips
+          ? [...professional.freeTimes.slice(0, maxChips - 1), `+${totalTimes - (maxChips - 1)}`]
+          : professional.freeTimes;
       chips.forEach((label, index) => {
-        const col = index % 3;
-        const row = Math.floor(index / 3);
+        const col = index % cols;
+        const row = Math.floor(index / cols);
         const x = startX + col * (chipW + gap);
         const cy = y + row * (chipH + gap);
-        roundRect(ctx, x, cy, chipW, chipH, 26);
+        roundRect(ctx, x, cy, chipW, chipH, chipRadius);
         ctx.fillStyle = t.chipBg;
         ctx.fill();
         ctx.lineWidth = 4;
         ctx.strokeStyle = t.chipBorder;
         ctx.stroke();
         ctx.fillStyle = t.text;
-        ctx.font = `800 52px ${FONT}`;
+        ctx.font = `800 ${chipFont}px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, x + chipW / 2, cy + chipH / 2 + 2);
         ctx.textBaseline = 'alphabetic';
       });
-      y += Math.ceil(chips.length / 3) * (chipH + gap) + 30;
+      y += Math.ceil(chips.length / cols) * (chipH + gap) + AFTER_GRID;
     }
   }
 

@@ -28,6 +28,112 @@ export const SYSTEM_UPDATE_KIND_LABEL: Record<SystemUpdateKind, string> = {
 
 export const SYSTEM_UPDATES: SystemUpdate[] = [
   {
+    id: 47,
+    date: '01/12/2026',
+    kind: 'melhoria',
+    title: '📸 Story mostra todos os horários livres',
+    summary: 'O story dos horários livres mostrava só alguns horários e escondia o resto em "+4". Agora mostra todos sempre que cabem na imagem.',
+    details: [
+      {
+        title: 'O que mudou',
+        text: 'Com poucos horários os quadrinhos continuam grandes. Com muitos horários eles ficam menores para caber todos na imagem.',
+      },
+      {
+        title: 'Quando ainda aparece o "+"',
+        text: 'Só quando são vários profissionais juntos com muitos horários livres e não cabe tudo. Nesse caso, gere o story de um profissional por vez.',
+      },
+    ],
+  },
+  {
+    id: 46,
+    date: '01/12/2026',
+    kind: 'melhoria',
+    title: '👀 Nome do cliente aparece inteiro na agenda',
+    summary: 'No cartão do assinante o nome ficava cortado ("Isaac (A..."). Agora o nome aparece completo, sem precisar tocar no cartão.',
+    details: [
+      {
+        title: 'O que mudou',
+        text: 'O nome do cliente fica sozinho na primeira linha do cartão, inteiro. Os selos do assinante (valor, "Assinante" e vencimento) continuam todos ali, logo abaixo do nome.',
+      },
+      {
+        title: 'Nome comprido',
+        text: 'Se o nome for muito comprido, ele continua na linha de baixo em vez de ser cortado com reticências.',
+      },
+    ],
+  },
+  {
+    id: 45,
+    date: '01/12/2026',
+    kind: 'melhoria',
+    title: '🔎 Meus Clientes: busca por telefone',
+    summary: 'Agora dá para achar o cliente digitando o telefone, e não só o nome.',
+    details: [
+      {
+        title: 'Como usar',
+        text: 'Em "Meus Clientes", digite o nome ou o telefone na busca. No telefone tanto faz digitar com DDD, traço, espaço ou só um pedaço do número.',
+      },
+    ],
+  },
+  {
+    id: 44,
+    date: '01/12/2026',
+    kind: 'correcao',
+    title: '🔒 Bloqueio de novo agendamento com pendente: agora em todas as páginas',
+    summary: 'A opção "Bloquear novo agendamento se tiver pendente" só valia na página de agendamento completa. Agora vale também na página Chat e na página simples.',
+    details: [
+      {
+        title: 'O que estava errado',
+        text: 'Com a opção ligada, o cliente que já tinha um horário em aberto ainda conseguia marcar outro pela página Chat ou pela página simples. Corrigimos em 01/12.',
+      },
+      {
+        title: 'Como fica',
+        text: 'Se o cliente tem um atendimento em aberto, ele vê um aviso e só marca outro depois que o anterior for concluído (ou cancelado). Pelo painel você continua marcando normalmente.',
+      },
+      {
+        title: 'Onde liga',
+        text: 'Ajustes da barbearia > Horário de funcionamento > Automações > "Bloquear novo agendamento se tiver pendente". Quem não usa essa opção não muda nada.',
+      },
+    ],
+  },
+  {
+    id: 43,
+    date: '01/12/2026',
+    kind: 'correcao',
+    title: '📱 Botão Salvar sempre aparece no celular',
+    summary: 'Em alguns celulares o botão Salvar ficava para fora da tela ao adicionar ou editar um serviço. Agora a janela rola e os botões ficam sempre à vista.',
+    details: [
+      {
+        title: 'O que mudou',
+        text: 'As janelas de adicionar e editar serviço, editar produto, editar categoria e despesas agora rolam para baixo, e os botões Cancelar e Salvar ficam sempre aparecendo embaixo.',
+      },
+      {
+        title: 'Preciso fazer algo?',
+        text: 'Não. É só abrir o serviço e salvar normalmente.',
+      },
+    ],
+  },
+  {
+    id: 42,
+    date: '01/12/2026',
+    kind: 'correcao',
+    title: '📲 WhatsApp voltou a funcionar',
+    summary: 'Na noite de 30/11 o WhatsApp mudou uma regra e os lembretes automáticos pararam para todas as barbearias. Corrigimos em 01/12 e a conexão voltou sozinha para quase todos.',
+    details: [
+      {
+        title: 'O que aconteceu',
+        text: 'Na noite de 30/11 o WhatsApp mudou uma regra de conexão e os lembretes automáticos pararam de sair. Corrigimos na manhã de 01/12.',
+      },
+      {
+        title: 'Preciso fazer algo?',
+        text: 'Na maioria dos casos, não: a conexão voltou sozinha. Abra "WhatsApp: lembretes e mensagens" nos Ajustes da barbearia e veja se aparece conectado. Se não aparecer, conecte de novo pelo QR Code.',
+      },
+      {
+        title: 'Mensagens desse período',
+        text: 'Os lembretes entre a noite de 30/11 e a manhã de 01/12 não saíram no horário.',
+      },
+    ],
+  },
+  {
     id: 41,
     date: '25/11/2026',
     kind: 'melhoria',

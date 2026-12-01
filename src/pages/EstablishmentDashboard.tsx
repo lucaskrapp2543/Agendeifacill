@@ -20781,8 +20781,23 @@ Estamos te aguardando!`;
   }, [selectedReviewProfessionalKey, reviewStatsByProfessional]);
 
   // Filtrar clientes baseado na busca e filtro de aniversário
+  // A busca vale por NOME ou por TELEFONE. No telefone só os números contam, então tanto faz
+  // digitar com DDD, parênteses, traço, espaço ou o 55 na frente (a partir de 3 números).
+  const searchPhoneDigits = searchQuery.replace(/\D/g, '');
+  const searchPhoneVariants = (() => {
+    if (searchPhoneDigits.length < 3) return [] as string[];
+    const variants = new Set<string>([searchPhoneDigits]);
+    const semPais = searchPhoneDigits.length >= 12 && searchPhoneDigits.startsWith('55') ? searchPhoneDigits.slice(2) : searchPhoneDigits;
+    variants.add(semPais);
+    // Cadastro antigo sem o 9 na frente: (48) 99660-8038 também acha 48 9660-8038.
+    if (semPais.length === 11 && semPais[2] === '9') variants.add(`${semPais.slice(0, 2)}${semPais.slice(3)}`);
+    return Array.from(variants);
+  })();
   const filteredClients = clients.filter(client => {
-    const matchesSearch = client.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesName = client.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const clientPhoneDigits = String(client.whatsapp || '').replace(/\D/g, '');
+    const matchesPhone = searchPhoneVariants.some((variant) => clientPhoneDigits.includes(variant));
+    const matchesSearch = matchesName || matchesPhone;
     const matchesBirthday = showBirthdayFilter ? isBirthdayThisMonth(client.birthday) : true;
     return matchesSearch && matchesBirthday;
   }).sort((a, b) => a.name.localeCompare(b.name)); // Ordenação alfabética
@@ -39072,7 +39087,7 @@ Estamos te aguardando!`;
                       <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                       <input
                         type="text"
-                        placeholder="Buscar cliente por nome..."
+                        placeholder="Buscar por nome ou telefone..."
                         value={searchQuery}
                         onChange={(e) => {
                           setSearchQuery(e.target.value);
@@ -40772,8 +40787,8 @@ Estamos te aguardando!`;
 
           {/* Modal Adicionar Cliente */}
           {showAddClientModal && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 py-3">
+              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
                 <h2 className="text-xl font-bold text-gray-900 mb-4">Adicionar Novo Cliente</h2>
 
                 <div className="space-y-4">
@@ -40870,8 +40885,8 @@ Estamos te aguardando!`;
 
           {/* Modal para escolher tipo de relatório financeiro */}
           {showFinancialReportTypeModal && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-lg font-semibold text-gray-900">Baixar relatório completo</h3>
                   <button
@@ -40919,8 +40934,8 @@ Estamos te aguardando!`;
 
           {/* Modal para adicionar despesa */}
           {showAddExpenseModal && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-lg font-semibold text-gray-900">Adicionar Despesa</h3>
                   <button
@@ -41030,8 +41045,8 @@ Estamos te aguardando!`;
 
           {/* Modal para editar despesa */}
           {showEditExpenseModal && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+              <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-lg font-semibold text-gray-900">Editar Despesa</h3>
                   <button
@@ -44792,8 +44807,8 @@ Estamos te aguardando!`;
       {/* Modal para Editar Produto */}
       {
         showEditProductModal && editingProduct && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div className="bg-white rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Editar Produto</h3>
                 <button
@@ -44935,7 +44950,7 @@ Estamos te aguardando!`;
                   </div>
                 </div>
 
-                <div className="flex gap-3 pt-4">
+                <div className="sticky bottom-0 z-10 -mx-6 flex gap-3 border-t border-gray-200 bg-white px-6 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -44963,8 +44978,8 @@ Estamos te aguardando!`;
       {/* Modal para Adicionar Produto (do estoque) */}
       {
         showAddProductToAppointmentModal && selectedAppointmentForProduct && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Adicionar Produto do Estoque</h3>
                 <button
@@ -45052,8 +45067,8 @@ Estamos te aguardando!`;
 
       {
         showProductDiscountModal && pendingProductForAppointment && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60]">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] py-3">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Desconto no produto</h3>
                 <button
@@ -45329,8 +45344,8 @@ Estamos te aguardando!`;
       {/* Modal para Adicionar Subcategoria */}
       {
         showAddSubcategoryModal && selectedCategoryForSubcategory && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div className="bg-white rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Adicionar Serviço</h3>
                 <button
@@ -45469,7 +45484,7 @@ Estamos te aguardando!`;
                   onChange={setNewSubcategoryBookingDays}
                   businessHours={(establishment as any)?.business_hours}
                 />
-                <div className="flex gap-3 pt-4">
+                <div className="sticky bottom-0 z-10 -mx-6 flex gap-3 border-t border-gray-200 bg-white px-6 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -45605,8 +45620,8 @@ Estamos te aguardando!`;
       {/* Modal para Editar Categoria */}
       {
         showEditCategoryModal && editingCategory && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div className="bg-white rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Editar Categoria</h3>
                 <button
@@ -45698,7 +45713,7 @@ Estamos te aguardando!`;
                   </label>
                 </div>
 
-                <div className="flex gap-3 pt-4">
+                <div className="sticky bottom-0 z-10 -mx-6 flex gap-3 border-t border-gray-200 bg-white px-6 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -45760,8 +45775,8 @@ Estamos te aguardando!`;
       {/* Modal para Editar Subcategoria */}
       {
         showEditSubcategoryModal && editingSubcategory && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div className="bg-white rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Editar Serviço</h3>
                 <button
@@ -45915,7 +45930,7 @@ Estamos te aguardando!`;
                   onChange={(next) => setEditingSubcategory((prev) => (prev ? { ...prev, booking_weekdays: next } : prev))}
                   businessHours={(establishment as any)?.business_hours}
                 />
-                <div className="flex gap-3 pt-4">
+                <div className="sticky bottom-0 z-10 -mx-6 flex gap-3 border-t border-gray-200 bg-white px-6 py-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -45943,8 +45958,8 @@ Estamos te aguardando!`;
       {/* Modal para Etiqueta do Serviço */}
       {
         showSubcategoryLabelModal && selectedSubcategoryForLabel && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-gray-900">Etiqueta do Serviço</h3>
                 <button

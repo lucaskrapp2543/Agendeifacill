@@ -6,6 +6,10 @@ type PendingClientBookingValidationResult = {
   message?: string;
 };
 
+/** Aviso mostrado ao cliente nas páginas Chat e simples (/af) quando a trava barra o agendamento. */
+export const PENDING_BOOKING_BLOCK_MESSAGE =
+  'Você ainda tem um atendimento em aberto nesta barbearia. Só dá para marcar outro depois que ele for concluído. Qualquer dúvida, fale com a barbearia.';
+
 const normalizeDigits = (raw: string): string => String(raw || '').replace(/\D/g, '');
 const pendingLimitFlagCache = new Map<string, boolean>();
 

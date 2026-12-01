@@ -31,6 +31,7 @@ import {
 import { AFCOIN_POINTS_LOCAL, AFCOIN_POINTS_ONLINE, isLocalAfcoinPaymentMethod } from '../utils/appointmentPayment';
 import { checkMonthlyLimit } from '../utils/monthlyLimitValidation';
 import { checkSubscriberWeekRules } from '../utils/subscriberWeekRules';
+import { PENDING_BOOKING_BLOCK_MESSAGE, validatePendingClientBookingLimit } from '../utils/pendingClientBookingValidation';
 import { resolveShowcaseDateKey } from '../utils/showcaseEstablishment';
 import {
   buildCouponPayloadFields,
@@ -1206,6 +1207,21 @@ const BookingChatPage = () => {
         await botWidget('menu', 'Posso ajudar em mais alguma coisa?', 400);
         return;
       }
+      // Trava "Bloquear novo agendamento se tiver pendente": avisa já aqui, antes de escolher tudo.
+      const travaPendente = await validatePendingClientBookingLimit(
+        digits,
+        String(establishment.id),
+        Boolean((establishment as any)?.limit_client_pending_booking)
+      );
+      if (!travaPendente.canBook) {
+        slotFirstRef.current = false;
+        slots.setPick(null);
+        updateForm({ selectedDate: '', selectedTime: '', services: [], professional: null });
+        await botSay(PENDING_BOOKING_BLOCK_MESSAGE);
+        setStep('menu');
+        await botWidget('menu', 'Posso ajudar em mais alguma coisa?', 400);
+        return;
+      }
       const typingId = nextId();
       setBotTyping(true);
       pushMessage({ id: typingId, from: 'bot', kind: 'typing' });
@@ -1636,6 +1652,22 @@ const BookingChatPage = () => {
         setBotTyping(false);
         await botSay(`Ih, alguém acabou de pegar esse horário 😅 ${conflict.message || ''}`.trim());
         await askDay('Vamos escolher outro dia ou horário 👇');
+        return;
+      }
+
+      // Trava "Bloquear novo agendamento se tiver pendente" (Ajustes > Automações): conferência final.
+      // Mesma regra da página completa. Antes de 01/12/2026 esta página não conferia a opção.
+      const travaPendenteFinal = await validatePendingClientBookingLimit(
+        f.clientWhatsapp,
+        String(establishment.id),
+        Boolean((establishment as any)?.limit_client_pending_booking)
+      );
+      if (!travaPendenteFinal.canBook) {
+        removeMessage(typingId);
+        setBotTyping(false);
+        await botSay(PENDING_BOOKING_BLOCK_MESSAGE);
+        setStep('menu');
+        await botWidget('menu', 'Posso ajudar em mais alguma coisa?', 400);
         return;
       }
 
