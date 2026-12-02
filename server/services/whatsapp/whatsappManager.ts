@@ -413,6 +413,152 @@ export class WhatsAppManager {
     return { ok: true, provider: 'baileys', deliveryMode: 'direct', ackConfirmed: true, messageId };
   }
 
+  /** Número e nome da conta conectada nesta sessão (null se não estiver conectada). */
+  getConnectedAccount(userId: string): { phone: string | null; name: string | null } | null {
+    const socket = this.sessionManager.getSocket(String(userId || '').trim());
+    if (!socket?.user) return null;
+    const jid = String(socket.user.id || '').trim();
+    const phone = (jid.includes(':') ? jid.split(':')[0] : jid.split('@')[0]) || null;
+    return { phone, name: String(socket.user.name || '').trim() || null };
+  }
+
+  /**
+   * ÁUDIO DE VOZ (igual ao gravado na hora) — usado só pelo "WhatsApp do Agendei" do painel admin.
+   *
+   * Diferenças de propósito em relação ao envio de texto:
+   *  - NÃO tenta conectar nem reconectar sozinho. Se a sessão não está de pé, devolve erro e
+   *    pronto: quem decide conectar é a pessoa, pelo QR Code.
+   *  - NÃO derruba a conexão para "tentar de novo".
+   *  - Nunca lança erro: sempre devolve { ok, error }.
+   * Antes de mandar, mostra "gravando áudio..." para o contato por alguns segundos.
+   */
+  async sendVoiceNote(input: {
+    userId: string;
+    /** Endereço do WhatsApp da conversa (preferido: responde onde a conversa chegou). */
+    jid?: string | null;
+    /** Número com DDD, usado quando a conversa não está na lista. */
+    phone?: string | null;
+    /** Arquivo de áudio em OGG/Opus (é o formato do áudio de voz do WhatsApp). */
+    audio: Buffer;
+    seconds?: number | null;
+    /** 64 valores de 0 a 100: o desenho das "ondinhas" do áudio. */
+    waveform?: Uint8Array | null;
+  }): Promise<SendMessageResult> {
+    const userIdKey = String(input.userId || '').trim();
+    const previous = this.sendChains.get(userIdKey) || Promise.resolve({
+      ok: true,
+      provider: 'baileys',
+    } as SendMessageResult);
+
+    // Mesma fila do texto: um envio por vez para o mesmo número.
+    const current = previous
+      .catch(() => ({ ok: false, provider: 'baileys' } as SendMessageResult))
+      .then(() => this.sendVoiceNoteUnsafe(input));
+
+    this.sendChains.set(userIdKey, current);
+    current.finally(() => {
+      if (this.sendChains.get(userIdKey) === current) {
+        this.sendChains.delete(userIdKey);
+      }
+    });
+    return current;
+  }
+
+  private async sendVoiceNoteUnsafe(input: {
+    userId: string;
+    jid?: string | null;
+    phone?: string | null;
+    audio: Buffer;
+    seconds?: number | null;
+    waveform?: Uint8Array | null;
+  }): Promise<SendMessageResult> {
+    const fail = (error: string): SendMessageResult => ({ ok: false, provider: 'baileys', deliveryMode: 'direct', error });
+    try {
+      const userId = String(input.userId || '').trim();
+      if (!userId) return fail('userId ausente.');
+      if (!Buffer.isBuffer(input.audio) || input.audio.length < 200) return fail('Áudio vazio.');
+
+      const socket = this.sessionManager.getSocket(userId);
+      if (!socket?.user) return fail('WhatsApp não está conectado. Conecte pelo QR Code primeiro.');
+
+      let jid = String(input.jid || '').trim();
+      if (jid && !(jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid'))) jid = '';
+      if (!jid) {
+        const phone = this.normalizePhone(String(input.phone || ''));
+        if (!phone || phone.length < 12) return fail('Telefone inválido. Informe o número com DDD.');
+        const probe = await socket.onWhatsApp(`${phone}@s.whatsapp.net`);
+        const recipient = Array.isArray(probe) ? probe[0] : null;
+        if (!recipient?.exists && !recipient?.jid) {
+          return fail('Número não encontrado no WhatsApp (verifique DDD e número).');
+        }
+        jid = String(recipient?.jid || `${phone}@s.whatsapp.net`).trim();
+      }
+
+      const secondsRaw = Math.round(Number(input.seconds || 0));
+      const seconds = Number.isFinite(secondsRaw) && secondsRaw > 0 ? secondsRaw : undefined;
+      // Sem as "ondinhas" o Baileys tentaria calcular com uma biblioteca que não está instalada.
+      const waveform =
+        input.waveform && input.waveform.length > 0
+          ? input.waveform
+          : Uint8Array.from({ length: 64 }, (_, i) => 25 + ((i * 37) % 45));
+
+      // "gravando áudio..." por alguns segundos. O número conecta sem aparecer online (para o
+      // celular continuar recebendo notificação); então fica online só durante o envio.
+      const recordingMs = Math.min(4500, Math.max(2500, (seconds || 6) * 300));
+      let wentOnline = false;
+      try {
+        await socket.sendPresenceUpdate('available');
+        wentOnline = true;
+        await socket.sendPresenceUpdate('recording', jid);
+      } catch {
+        // "gravando..." é enfeite: se falhar, o áudio vai do mesmo jeito
+      }
+      await this.sleep(recordingMs);
+
+      let result: any = null;
+      try {
+        if (this.sessionManager.getSocket(userId) !== socket) {
+          return fail('A conexão do WhatsApp caiu antes do envio. Tente de novo em alguns segundos.');
+        }
+        result = await socket.sendMessage(jid, {
+          audio: input.audio,
+          mimetype: 'audio/ogg; codecs=opus',
+          ptt: true,
+          waveform,
+          ...(seconds ? { seconds } : {}),
+        });
+      } finally {
+        try {
+          await socket.sendPresenceUpdate('paused', jid);
+        } catch {
+          // ignore
+        }
+        if (wentOnline) {
+          try {
+            await socket.sendPresenceUpdate('unavailable');
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      const messageId = String(result?.key?.id || '').trim() || null;
+      if (!messageId) return fail('O WhatsApp não confirmou o envio do áudio.');
+
+      const acked = await this.waitForServerAck(socket, messageId, 5000);
+      return {
+        ok: true,
+        provider: 'baileys',
+        deliveryMode: 'direct',
+        ackConfirmed: acked,
+        messageId,
+        error: acked ? null : 'Áudio aceito pelo WhatsApp, mas sem confirmação imediata (pode ter sido entregue).',
+      };
+    } catch (error: any) {
+      return fail(String(error?.message || error?.code || error || 'Falha ao enviar o áudio'));
+    }
+  }
+
   async sendMessage(input: SendMessageInput): Promise<SendMessageResult> {
     const userIdKey = String(input.userId || '').trim();
     const previous = this.sendChains.get(userIdKey) || Promise.resolve({

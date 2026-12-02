@@ -40,8 +40,10 @@ export function montarBanco() {
   const wh = {}; const bh = {};
   dias.forEach((d) => {
     const on = d !== 'sunday';
-    wh[d] = { enabled: on, entry_time: '09:00', break_start: '', break_end: '', exit_time: '20:00', no_break: true };
-    bh[d] = on ? { enabled: true, open1: '09:00', close1: '20:00', open2: null, close2: null } : { enabled: false, open1: null, close1: null, open2: null, close2: null };
+    // Na página de apresentação do site a barbearia fecha às 23h (no tablet continua 20h).
+    const fecha = AP ? '23:00' : '20:00';
+    wh[d] = { enabled: on, entry_time: '09:00', break_start: '', break_end: '', exit_time: fecha, no_break: true };
+    bh[d] = on ? { enabled: true, open1: '09:00', close1: fecha, open2: null, close2: null } : { enabled: false, open1: null, close1: null, open2: null, close2: null };
   });
 
   // ── Serviços ────────────────────────────────────────────────────────────

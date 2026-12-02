@@ -90,6 +90,28 @@ const ENCAIXES = [
     de: "const formatDateSafe = (rawValue: unknown, fallback = 'Data não informada') => {",
     para: "const formatDateSafe = (rawValue: unknown, fallback = 'Data não informada') => { if (/^\\d{4}-\\d{2}-\\d{2}$/.test(String(rawValue || '').trim())) return String(rawValue).trim().split('-').reverse().join('/');",
   },
+  // ── Páginas de agendamento: cada dia é um dia de verdade ──
+  // No sistema real a barbearia de apresentação (8549) joga QUALQUER dia escolhido para o dia fixo
+  // 17/12/2027, que é quase lotado de propósito (agenda cheia no painel). Na apresentação pública
+  // isso fazia o visitante escolher outro dia e ver sempre os mesmos poucos horários, até aparecer
+  // "esse dia já está lotado" em todos (reclamação do Lucas em 01/12/2026). Aqui as três páginas
+  // de agendamento usam o dia que o visitante escolheu, com a agenda folgada desse dia.
+  // O painel continua preso no dia fixo (isso não muda).
+  {
+    arquivo: '/src/pages/BookingChatPage.tsx',
+    de: "import { resolveShowcaseDateKey } from '../utils/showcaseEstablishment';",
+    para: 'const resolveShowcaseDateKey = (_id: unknown, dateKey: string): string => dateKey;',
+  },
+  {
+    arquivo: '/src/pages/BookingSimplePage.tsx',
+    de: "import { resolveShowcaseDateKey } from '../utils/showcaseEstablishment';",
+    para: 'const resolveShowcaseDateKey = (_id: unknown, dateKey: string): string => dateKey;',
+  },
+  {
+    arquivo: '/src/pages/BookingPage.tsx',
+    de: "import { getShowcaseFixedDate, isShowcaseEstablishment, SHOWCASE_FIXED_DATE_KEY } from '../utils/showcaseEstablishment';",
+    para: "const getShowcaseFixedDate = (): Date => new Date(); const isShowcaseEstablishment = (_e: unknown): boolean => false; const SHOWCASE_FIXED_DATE_KEY = '';",
+  },
   {
     // Página chat, agendamento confirmado: no lugar do botão "Adicionar ao Google Agenda" entra o aviso
     // de que o cliente é lembrado no WhatsApp 1 hora antes (pedido do Lucas, só na apresentação).
@@ -147,7 +169,7 @@ function enderecoDaApresentacao() {
         const vezes = ehPadrao ? (novo.match(new RegExp(e.de.source, 'g')) || []).length : novo.split(e.de).length - 1;
         if (vezes !== 1) throw new Error(`Apresentação: esperava achar 1 vez em ${e.arquivo} e achei ${vezes}: ${nome.slice(0, 60)}`);
         novo = ehPadrao ? novo.replace(new RegExp(e.de.source), () => e.para) : novo.split(e.de).join(e.para);
-        encaixados.add(nome);
+        encaixados.add(`${e.arquivo}|${nome}`);
       }
       return novo === codigo ? null : { code: novo, map: null };
     },

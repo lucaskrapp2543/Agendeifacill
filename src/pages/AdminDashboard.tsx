@@ -37,6 +37,7 @@ import { NewRegistrations } from '../components/NewRegistrations';
 import { PWADownloadLink } from '../components/PWADownloadLink';
 import { SiteClientsPanel } from '../components/SiteClientsPanel';
 import { CaktoSalesPanel } from '../components/CaktoSalesPanel';
+import { AdminWhatsappAgendeiPanel } from '../components/AdminWhatsappAgendeiPanel';
 import { AdminFeatureRequestsModal } from '../components/AdminFeatureRequestsModal';
 import { AdminLastPaymentsModal, type LastPaymentsPeriodStatus } from '../components/AdminLastPaymentsModal';
 import {
@@ -325,6 +326,8 @@ const AdminDashboard = () => {
   const [showNewRegistrations, setShowNewRegistrations] = useState(false);
   const [showSiteClientsPanel, setShowSiteClientsPanel] = useState(false);
   const [showCaktoSalesPanel, setShowCaktoSalesPanel] = useState(false);
+  // WhatsApp do Agendei: número da empresa conectado para enviar áudios prontos
+  const [showAdminWhatsappPanel, setShowAdminWhatsappPanel] = useState(false);
   const [showPartnerCollaboratorsPanel, setShowPartnerCollaboratorsPanel] = useState(false);
   const [pendingRegistrationsCount, setPendingRegistrationsCount] = useState(0);
   const [isAutoRefreshing, setIsAutoRefreshing] = useState(false);
@@ -5866,6 +5869,17 @@ const AdminDashboard = () => {
 
               <button
                 type="button"
+                onClick={() => canEditEverything() && setShowAdminWhatsappPanel(true)}
+                disabled={!canEditEverything()}
+                className="flex items-center space-x-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                title={!canEditEverything() ? 'Apenas Lucas e Erlon podem acessar' : 'Conectar o WhatsApp da empresa e enviar áudios prontos'}
+              >
+                <span aria-hidden="true">🎤</span>
+                <span>WhatsApp do Agendei</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={openTop5DetailsModal}
                 className="flex items-center space-x-2 px-4 py-2 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors"
                 title="Abre detalhamento do Top 5 com até 20 posições"
@@ -9936,6 +9950,10 @@ const AdminDashboard = () => {
 
       {showCaktoSalesPanel && (
         <CaktoSalesPanel onClose={() => setShowCaktoSalesPanel(false)} />
+      )}
+
+      {showAdminWhatsappPanel && (
+        <AdminWhatsappAgendeiPanel onClose={() => setShowAdminWhatsappPanel(false)} />
       )}
 
       {showPartnerCollaboratorsPanel && (

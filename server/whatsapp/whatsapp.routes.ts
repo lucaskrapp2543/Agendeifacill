@@ -1,6 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import express from 'express';
 import { getWhatsAppManager, sendWhatsAppMessage } from '../services/whatsapp';
+import {
+  ADMIN_WHATSAPP_SESSION_ID,
+  checkAdminWhatsappSendLimit,
+  getAdminWhatsappContactJid,
+  isAdminWhatsappSession,
+  listAdminWhatsappContacts,
+} from '../services/whatsapp/adminWhatsapp';
 
 const router = express.Router();
 const REMINDER_OPTIONS_MINUTES = new Set([10, 30, 60, 180, 300, 720]);
@@ -103,6 +110,13 @@ const resolveTargetUserId = async (req: express.Request): Promise<string> => {
   const requestedUserId = String(req.body?.user_id || req.query?.user_id || req.params?.userId || '').trim();
   const isUuid = (value: string) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || '').trim());
+
+  // WhatsApp do Agendei (número da empresa): só a conta de suporte logada chega nele, por
+  // qualquer rota. Fica antes do "fallback legado" de propósito.
+  if (isAdminWhatsappSession(requestedUserId)) {
+    await ensureSupportAdmin(req);
+    return requestedUserId;
+  }
 
   try {
     const authUser = await resolveRequestAuthUser(req);
@@ -685,6 +699,247 @@ router.get('/admin/connected-sessions', async (req, res) => {
       })),
     });
   } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// WHATSAPP DO AGENDEI (painel admin) — número da própria empresa.
+// Tudo aqui exige a conta de suporte logada (token válido). A sessão usa uma chave própria
+// (ver services/whatsapp/adminWhatsapp.ts) e o robô nunca manda nada sozinho por ela.
+// ════════════════════════════════════════════════════════════════════════════════════
+const ADMIN_AUDIO_TABLE = 'admin_whatsapp_audios';
+const ADMIN_AUDIO_MAX_BYTES = 2 * 1024 * 1024;
+const ADMIN_AUDIO_MAX_COUNT = 40;
+const ADMIN_AUDIO_SQL_HINT =
+  'Falta criar a tabela dos áudios no banco. Rode o SQL supabase/migrations/20261202_admin_whatsapp_audios.sql no Supabase.';
+const isUuidValue = (value: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || '').trim());
+const isMissingTableError = (error: any) => {
+  const code = String(error?.code || '').trim();
+  const msg = String(error?.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('could not find the table');
+};
+const adminAudioErrorText = (error: any) => (isMissingTableError(error) ? ADMIN_AUDIO_SQL_HINT : String(error?.message || error));
+
+router.get('/admin/agendei/status', async (req, res) => {
+  try {
+    await ensureSupportAdmin(req);
+    const manager = getWhatsAppManager();
+    const account = manager.getConnectedAccount(ADMIN_WHATSAPP_SESSION_ID);
+    return res.status(200).json({
+      ok: true,
+      connected: Boolean(account),
+      phone: account?.phone || null,
+      name: account?.name || null,
+      qr: account ? null : manager.getQr(ADMIN_WHATSAPP_SESSION_ID),
+    });
+  } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+router.post('/admin/agendei/connect', async (req, res) => {
+  try {
+    await ensureSupportAdmin(req);
+    const manager = getWhatsAppManager();
+    const result = await manager.connect(ADMIN_WHATSAPP_SESSION_ID);
+    return res.status(200).json({
+      ok: true,
+      connected: manager.isConnected(ADMIN_WHATSAPP_SESSION_ID),
+      qr: result.qr,
+    });
+  } catch (error: any) {
+    console.warn('[whatsapp/admin] falha ao conectar', String(error?.message || error));
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+router.post('/admin/agendei/disconnect', async (req, res) => {
+  try {
+    const admin = await ensureSupportAdmin(req);
+    // Apaga a sessão guardada: para conectar de novo (este ou outro número) é preciso ler o QR Code.
+    await getWhatsAppManager().disconnect(ADMIN_WHATSAPP_SESSION_ID, true);
+    console.info('[whatsapp/admin] número desconectado pelo painel', { by: admin.email });
+    return res.status(200).json({ ok: true });
+  } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+router.get('/admin/agendei/contacts', async (req, res) => {
+  try {
+    await ensureSupportAdmin(req);
+    return res.status(200).json({ ok: true, contacts: listAdminWhatsappContacts(80), now: Date.now() });
+  } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+router.get('/admin/agendei/audios', async (req, res) => {
+  try {
+    await ensureSupportAdmin(req);
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) throw new Error('Supabase admin não configurado.');
+    const { data, error } = await supabaseAdmin
+      .from(ADMIN_AUDIO_TABLE)
+      .select('id,name,seconds,size_bytes,created_at')
+      .order('created_at', { ascending: true });
+    if (error) {
+      return res.status(200).json({ ok: false, needs_sql: isMissingTableError(error), error: adminAudioErrorText(error), audios: [] });
+    }
+    return res.status(200).json({ ok: true, audios: data || [] });
+  } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+// O áudio chega como arquivo puro (não JSON): o servidor só aceita JSON pequeno por padrão.
+router.post(
+  '/admin/agendei/audios',
+  express.raw({ type: ['application/octet-stream', 'audio/ogg'], limit: '3mb' }),
+  async (req, res) => {
+    try {
+      const admin = await ensureSupportAdmin(req);
+      const supabaseAdmin = getSupabaseAdmin();
+      if (!supabaseAdmin) throw new Error('Supabase admin não configurado.');
+
+      const name = String(req.query?.name || '').trim().slice(0, 60);
+      if (!name) return res.status(400).json({ ok: false, error: 'Dê um nome para o áudio.' });
+
+      const body: Buffer | null = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!body || body.length < 200) return res.status(400).json({ ok: false, error: 'O áudio chegou vazio.' });
+      if (body.length > ADMIN_AUDIO_MAX_BYTES) {
+        return res.status(400).json({ ok: false, error: 'Áudio grande demais (máximo 2 MB, cerca de 8 minutos).' });
+      }
+      // Áudio de voz do WhatsApp é OGG: todo arquivo OGG começa com "OggS".
+      if (body.subarray(0, 4).toString('latin1') !== 'OggS') {
+        return res.status(400).json({ ok: false, error: 'Formato de áudio inválido (esperado OGG/Opus).' });
+      }
+
+      const secondsRaw = Math.round(Number(req.query?.seconds || 0));
+      const seconds = Number.isFinite(secondsRaw) && secondsRaw > 0 ? Math.min(secondsRaw, 3600) : null;
+      let waveformBase64: string | null = null;
+      const waveformRaw = String(req.headers['x-audio-waveform'] || '').trim();
+      if (waveformRaw) {
+        const wave = Buffer.from(waveformRaw, 'base64');
+        if (wave.length === 64) waveformBase64 = wave.toString('base64');
+      }
+
+      const { count, error: countError } = await supabaseAdmin
+        .from(ADMIN_AUDIO_TABLE)
+        .select('id', { count: 'exact', head: true });
+      if (countError) return res.status(400).json({ ok: false, needs_sql: isMissingTableError(countError), error: adminAudioErrorText(countError) });
+      if (Number(count || 0) >= ADMIN_AUDIO_MAX_COUNT) {
+        return res.status(400).json({ ok: false, error: `Limite de ${ADMIN_AUDIO_MAX_COUNT} áudios. Apague algum antes de salvar outro.` });
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from(ADMIN_AUDIO_TABLE)
+        .insert({
+          name,
+          audio_base64: body.toString('base64'),
+          seconds,
+          waveform_base64: waveformBase64,
+          size_bytes: body.length,
+          created_by: admin.email,
+        })
+        .select('id,name,seconds,size_bytes,created_at')
+        .single();
+      if (error) return res.status(400).json({ ok: false, needs_sql: isMissingTableError(error), error: adminAudioErrorText(error) });
+      return res.status(200).json({ ok: true, audio: data });
+    } catch (error: any) {
+      return res.status(400).json({ ok: false, error: String(error?.message || error) });
+    }
+  }
+);
+
+router.get('/admin/agendei/audios/:id/file', async (req, res) => {
+  try {
+    await ensureSupportAdmin(req);
+    const id = String(req.params?.id || '').trim();
+    if (!isUuidValue(id)) return res.status(400).json({ ok: false, error: 'Áudio inválido.' });
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) throw new Error('Supabase admin não configurado.');
+    const { data, error } = await supabaseAdmin.from(ADMIN_AUDIO_TABLE).select('audio_base64').eq('id', id).maybeSingle();
+    if (error) return res.status(400).json({ ok: false, error: adminAudioErrorText(error) });
+    if (!data?.audio_base64) return res.status(404).json({ ok: false, error: 'Áudio não encontrado.' });
+    const buffer = Buffer.from(String(data.audio_base64), 'base64');
+    res.setHeader('Content-Type', 'audio/ogg');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).send(buffer);
+  } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+router.delete('/admin/agendei/audios/:id', async (req, res) => {
+  try {
+    await ensureSupportAdmin(req);
+    const id = String(req.params?.id || '').trim();
+    if (!isUuidValue(id)) return res.status(400).json({ ok: false, error: 'Áudio inválido.' });
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) throw new Error('Supabase admin não configurado.');
+    const { error } = await supabaseAdmin.from(ADMIN_AUDIO_TABLE).delete().eq('id', id);
+    if (error) return res.status(400).json({ ok: false, error: adminAudioErrorText(error) });
+    return res.status(200).json({ ok: true });
+  } catch (error: any) {
+    return res.status(400).json({ ok: false, error: String(error?.message || error) });
+  }
+});
+
+router.post('/admin/agendei/send-audio', async (req, res) => {
+  try {
+    const admin = await ensureSupportAdmin(req);
+    const audioId = String(req.body?.audio_id || '').trim();
+    const contactKey = String(req.body?.contact_key || '').trim();
+    const phone = String(req.body?.phone || '').replace(/\D/g, '');
+    if (!isUuidValue(audioId)) return res.status(400).json({ ok: false, error: 'Escolha um áudio.' });
+
+    const manager = getWhatsAppManager();
+    if (!manager.isConnected(ADMIN_WHATSAPP_SESSION_ID)) {
+      return res.status(400).json({ ok: false, error: 'WhatsApp do Agendei não está conectado. Conecte pelo QR Code.' });
+    }
+
+    const contactJid = contactKey ? getAdminWhatsappContactJid(contactKey) : null;
+    if (contactKey && !contactJid) {
+      return res.status(400).json({ ok: false, error: 'Essa conversa saiu da lista. Atualize a lista ou digite o número.' });
+    }
+    if (!contactJid && phone.length < 10) {
+      return res.status(400).json({ ok: false, error: 'Escolha uma conversa ou informe o número com DDD.' });
+    }
+
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) throw new Error('Supabase admin não configurado.');
+    const { data: audio, error } = await supabaseAdmin
+      .from(ADMIN_AUDIO_TABLE)
+      .select('id,name,audio_base64,seconds,waveform_base64')
+      .eq('id', audioId)
+      .maybeSingle();
+    if (error) return res.status(400).json({ ok: false, error: adminAudioErrorText(error) });
+    if (!audio?.audio_base64) return res.status(404).json({ ok: false, error: 'Áudio não encontrado (foi apagado?).' });
+
+    const limitReason = checkAdminWhatsappSendLimit(contactKey || phone, audioId);
+    if (limitReason) return res.status(429).json({ ok: false, error: limitReason });
+
+    const waveformBuffer = audio.waveform_base64 ? Buffer.from(String(audio.waveform_base64), 'base64') : null;
+    const result = await manager.sendVoiceNote({
+      userId: ADMIN_WHATSAPP_SESSION_ID,
+      jid: contactJid,
+      phone: contactJid ? null : phone,
+      audio: Buffer.from(String(audio.audio_base64), 'base64'),
+      seconds: Number(audio.seconds || 0) || null,
+      waveform: waveformBuffer && waveformBuffer.length === 64 ? new Uint8Array(waveformBuffer) : null,
+    });
+    console.info('[whatsapp/admin] envio de áudio', {
+      by: admin.email,
+      audio: String(audio.name || ''),
+      ok: result.ok,
+      error: result.ok ? null : result.error || null,
+    });
+    return res.status(result.ok ? 200 : 400).json({ ok: result.ok, error: result.ok ? null : result.error || 'Falha ao enviar.', result });
+  } catch (error: any) {
+    console.error('[whatsapp/admin] exceção no envio de áudio', String(error?.message || error));
     return res.status(400).json({ ok: false, error: String(error?.message || error) });
   }
 });

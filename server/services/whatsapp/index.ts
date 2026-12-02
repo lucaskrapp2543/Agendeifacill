@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { handleAdminWhatsappInbound, isAdminWhatsappSession } from './adminWhatsapp';
 import { WhatsAppMessageQueue } from './messageQueue';
 import { handlePresentationInbound } from './presentationReply';
 import { WhatsAppReminderScheduler } from './reminderScheduler';
@@ -22,6 +23,8 @@ const persistSessionStatus = async (payload: SessionStatusPayload) => {
   if (!supabaseAdmin) return;
   const userId = String(payload.userId || '').trim();
   if (!userId) return;
+  // WhatsApp do Agendei (painel admin): a chave não é um usuário do sistema, não vai para esta tabela.
+  if (isAdminWhatsappSession(userId)) return;
 
   const { data: existingSession } = await supabaseAdmin
     .from('whatsapp_sessions')
@@ -223,6 +226,14 @@ const manager = new WhatsAppManager({
   // Mensagem de apresentação: cliente manda mensagem -> recebe o link de agendamento
   // (trava de 12h por contato, filtros contra laço — ver presentationReply.ts).
   onInboundMessages: (userId, socket, upsert) => {
+    // WhatsApp do Agendei (painel admin): só anota quem está conversando. NUNCA responde sozinho
+    // (nada de link de agendamento para quem chamou o número da empresa).
+    if (isAdminWhatsappSession(userId)) {
+      void handleAdminWhatsappInbound(socket, upsert).catch((error) => {
+        console.warn('[whatsapp/admin] erro inesperado:', String((error as any)?.message || error));
+      });
+      return;
+    }
     void handlePresentationInbound({ getSupabaseAdmin }, userId, socket, upsert).catch((error) => {
       console.warn('[whatsapp/apresentacao] erro inesperado:', String((error as any)?.message || error));
     });
