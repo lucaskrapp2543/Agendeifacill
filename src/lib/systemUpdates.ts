@@ -28,6 +28,32 @@ export const SYSTEM_UPDATE_KIND_LABEL: Record<SystemUpdateKind, string> = {
 
 export const SYSTEM_UPDATES: SystemUpdate[] = [
   {
+    id: 48,
+    date: '04/12/2026',
+    kind: 'melhoria',
+    title: '💰 Mudou o preço? O sistema avisa onde mais precisa mudar',
+    summary: 'Quando um profissional tem lista própria de serviços, o cliente via o preço antigo mesmo depois de você mudar em "Serviços e preços". Agora o sistema avisa e iguala com um toque.',
+    fromClientRequest: true,
+    details: [
+      {
+        title: 'O que acontecia',
+        text: 'Quem usa o botão "🔧 SERVIÇO ESPECÍFICO" (em Profissionais) tem uma lista de serviços separada para aquele profissional. O cliente que escolhe ele vê os preços dessa lista. Mudar o preço em "Serviços e preços" não mudava lá.',
+      },
+      {
+        title: 'O que mudou',
+        text: 'Em "Ajustes da barbearia → Serviços e preços" aparece um aviso amarelo mostrando quem tem lista própria e onde o preço está diferente. Um toque em "Usar R$ ..." iguala. E quando você muda o preço de um serviço, o sistema pergunta se quer mudar também na lista do profissional.',
+      },
+      {
+        title: 'Página do cliente',
+        text: 'A página de agendamento que ficou aberta no celular do cliente agora busca os preços de novo quando ele volta para ela. Antes ele via o preço antigo até fechar e abrir de novo.',
+      },
+      {
+        title: 'Se não salvar, o sistema avisa',
+        text: 'Se a mudança de um serviço não for gravada, aparece um aviso na hora pedindo para entrar de novo no painel, em vez de dizer que salvou.',
+      },
+    ],
+  },
+  {
     id: 47,
     date: '01/12/2026',
     kind: 'melhoria',

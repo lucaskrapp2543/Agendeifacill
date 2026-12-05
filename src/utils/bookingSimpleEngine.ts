@@ -109,7 +109,9 @@ export function servicesForProfessional(establishment: any, professional: Simple
 }
 
 /** Origem: BookingPage.tsx ~989-1167 (fetchEstablishment, sem os fallbacks de coluna legada). */
-export async function loadEstablishmentAndServices(code: string): Promise<{ establishment: any | null; error: string | null }> {
+export async function loadEstablishmentAndServices(
+  code: string
+): Promise<{ establishment: any | null; error: string | null; /** A busca dos serviços falhou (não é "sem categoria"). */ servicesLoadFailed?: boolean }> {
   try {
     // Caminho seguro: função que devolve o estabelecimento SEM os campos secretos
     // (tokens do Mercado Pago, senhas, CPF/CNPJ bancário). Se falhar, cai no método antigo.
@@ -144,17 +146,29 @@ export async function loadEstablishmentAndServices(code: string): Promise<{ esta
     }
 
     let servicesFromCategories: any[] = [];
+    // true = a busca dos serviços FALHOU (rede/servidor). É diferente de "não tem categoria".
+    let servicesLoadFailed = false;
     try {
-      const { data: subs, error: subErr } = await supabase
-        .from('service_subcategories')
-        .select(`*, service_categories!inner(*)`)
-        .eq('is_active', true)
-        .eq('service_categories.is_active', true)
-        .eq('service_categories.establishment_id', data.id)
-        .order('service_categories(display_order)', { ascending: true })
-        .order('display_order', { ascending: true })
-        // Mesmo desempate do painel — garante ordem idêntica nas duas telas.
-        .order('created_at', { ascending: true });
+      const runServicesQuery = () =>
+        supabase
+          .from('service_subcategories')
+          .select(`*, service_categories!inner(*)`)
+          .eq('is_active', true)
+          .eq('service_categories.is_active', true)
+          .eq('service_categories.establishment_id', data.id)
+          .order('service_categories(display_order)', { ascending: true })
+          .order('display_order', { ascending: true })
+          // Mesmo desempate do painel — garante ordem idêntica nas duas telas.
+          .order('created_at', { ascending: true });
+
+      // Falha passageira não pode jogar o cliente na lista antiga (preços velhos): tenta de
+      // novo antes de desistir. Só repete quando deu ERRO; resposta vazia segue como antes.
+      let { data: subs, error: subErr } = await runServicesQuery();
+      for (let attempt = 1; subErr && attempt <= 2; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+        ({ data: subs, error: subErr } = await runServicesQuery());
+      }
+      servicesLoadFailed = Boolean(subErr);
 
       if (!subErr) {
         const isHidden = (o: any) => Boolean(o?.hidden_from_booking ?? o?.oculto_da_reserva);
@@ -200,6 +214,7 @@ export async function loadEstablishmentAndServices(code: string): Promise<{ esta
       }
     } catch {
       // Silencioso — cai no fallback de serviços legados abaixo.
+      servicesLoadFailed = true;
     }
 
     const usingCategories = servicesFromCategories.length > 0;
@@ -212,6 +227,7 @@ export async function loadEstablishmentAndServices(code: string): Promise<{ esta
     return {
       establishment: { ...data, services_with_prices: resolvedServices },
       error: null,
+      servicesLoadFailed,
     };
   } catch (err: any) {
     return { establishment: null, error: err?.message || 'Erro ao carregar estabelecimento.' };

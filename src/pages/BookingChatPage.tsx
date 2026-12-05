@@ -1,4 +1,5 @@
 import { formatBookingWeekdays, getCommonBookingWeekdays, isBookingDayAllowedForServices } from '../utils/serviceBookingDays';
+import { mergeFreshCatalog, useRefreshOnReturn } from '../utils/bookingCatalogRefresh';
 import { format } from 'date-fns';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -503,6 +504,18 @@ const BookingChatPage = () => {
       cancelled = true;
     };
   }, [id]);
+
+  // Cliente voltou para a página que estava aberta e ainda está no começo: relê serviços e
+  // preços (o dono pode ter mudado). Nunca no meio de um agendamento nem de um pagamento.
+  const canRefreshCatalogRef = useRef(false);
+  canRefreshCatalogRef.current = Boolean(establishment) && !paymentInfo && (step === 'menu' || step === 'name' || step === 'phone');
+  useRefreshOnReturn(async () => {
+    if (!id || !canRefreshCatalogRef.current) return;
+    const { establishment: fresh, error, servicesLoadFailed } = await loadEstablishmentAndServices(id);
+    if (error || !fresh || fresh._blocked || servicesLoadFailed) return;
+    if (!canRefreshCatalogRef.current) return;
+    setEstablishment((prev: any) => mergeFreshCatalog(prev, fresh));
+  });
 
   // ---------------------------------------------------------------------
   // Derivados (mesma lógica da página simples)

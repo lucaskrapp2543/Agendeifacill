@@ -1,4 +1,5 @@
 import { formatBookingWeekdays, getCommonBookingWeekdays, isBookingDayAllowedForServices } from '../utils/serviceBookingDays';
+import { mergeFreshCatalog, useRefreshOnReturn } from '../utils/bookingCatalogRefresh';
 import { addMonths, endOfMonth, format, isSameMonth, startOfMonth, subMonths } from 'date-fns';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -256,6 +257,18 @@ const BookingSimplePage = () => {
       cancelled = true;
     };
   }, [id]);
+
+  // Cliente voltou para a página que estava aberta e ainda está no começo: relê serviços e
+  // preços (o dono pode ter mudado). Nunca no meio de um agendamento nem de um pagamento.
+  const canRefreshCatalogRef = useRef(false);
+  canRefreshCatalogRef.current = Boolean(establishment) && !paymentInfo && (step === 'welcome' || step === 'name' || step === 'phone');
+  useRefreshOnReturn(async () => {
+    if (!id || !canRefreshCatalogRef.current) return;
+    const { establishment: fresh, error, servicesLoadFailed } = await loadEstablishmentAndServices(id);
+    if (error || !fresh || fresh._blocked || servicesLoadFailed) return;
+    if (!canRefreshCatalogRef.current) return;
+    setEstablishment((prev: any) => mergeFreshCatalog(prev, fresh));
+  });
 
   const visibleProfessionals: SimpleProfessional[] = useMemo(() => {
     const list = Array.isArray(establishment?.professionals) ? establishment.professionals : [];

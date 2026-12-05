@@ -44,6 +44,13 @@ import PinPasswordModal from '../components/PinPasswordModal';
 import { ProfessionalPaymentControl } from '../components/ProfessionalPaymentControl';
 import { ServiceBookingDaysPicker } from '../components/ServiceBookingDaysPicker';
 import { formatBookingWeekdays, getCommonBookingWeekdays } from '../utils/serviceBookingDays';
+import {
+  applySpecificPrices,
+  findSpecificPriceDifferences,
+  findSpecificServicesByName,
+  professionalsWithOwnServiceList,
+  type SpecificPriceChange,
+} from '../utils/specificServicePrices';
 import { BaileysWhatsAppSettings } from '../components/BaileysWhatsAppSettings';
 import ProfessionalPinModal from '../components/ProfessionalPinModal';
 import { ProfessionalSelector } from '../components/ProfessionalSelector';
@@ -6712,6 +6719,13 @@ const EstablishmentDashboard = () => {
     professionalName: string;
   } | null>(null);
   const [editingSubcategory, setEditingSubcategory] = useState<ServiceSubcategory | null>(null);
+  // Depois de mudar o preço em "Serviços": pergunta se muda também na lista própria dos
+  // profissionais ("SERVIÇO ESPECÍFICO"), que é o preço que o cliente vê ao escolher eles.
+  const [specificPricePrompt, setSpecificPricePrompt] = useState<{
+    intro: string;
+    rows: Array<{ professionalId: string; professionalName: string; serviceName: string; specificPrice: number; newPrice: number; checked: boolean }>;
+  } | null>(null);
+  const [savingSpecificPrices, setSavingSpecificPrices] = useState(false);
   const [selectedSubcategoryForLabel, setSelectedSubcategoryForLabel] = useState<ServiceSubcategory | null>(null);
   const [subcategoryLabelDraft, setSubcategoryLabelDraft] = useState({ name: '', color: '#111827' });
   const [isEditingSubcategoryCustomDuration, setIsEditingSubcategoryCustomDuration] = useState(false);
@@ -10089,10 +10103,20 @@ const EstablishmentDashboard = () => {
       if (bookingWeekdays || savedSubcategory?.booking_weekdays) {
         updatePayload.booking_weekdays = bookingWeekdays;
       }
-      let { error } = await supabase
-        .from('service_subcategories')
-        .update(updatePayload)
-        .eq('id', editingSubcategory.id);
+      // Grava e CONFERE se gravou. Com o acesso vencido (comum no celular parado) o banco não
+      // devolve erro: só não muda nada — e a tela dizia "editado com sucesso" sem ter salvo.
+      const runUpdate = (payload: any) =>
+        supabase
+          .from('service_subcategories')
+          .update(payload)
+          .eq('id', editingSubcategory.id)
+          .select('id');
+      const nothingSaved = (rows: any) => !Array.isArray(rows) || rows.length === 0;
+
+      let payloadInUse: any = updatePayload;
+      const firstTry = await runUpdate(updatePayload);
+      let error: any = firstTry.error;
+      let savedRows: any = firstTry.data;
 
       if (error) {
         const msg = String((error as any)?.message || '').toLowerCase();
@@ -10104,23 +10128,41 @@ const EstablishmentDashboard = () => {
           if (msg.includes('loyalty_points')) delete fallbackPayload.loyalty_points;
           if (msg.includes('image_url')) delete fallbackPayload.image_url;
           if (msg.includes('booking_weekdays')) delete fallbackPayload.booking_weekdays;
-          const { error: err2 } = await supabase
-            .from('service_subcategories')
-            .update(fallbackPayload)
-            .eq('id', editingSubcategory.id);
+          payloadInUse = fallbackPayload;
+          const secondTry = await runUpdate(fallbackPayload);
+          const err2 = secondTry.error;
           error = err2 as any;
-          if (!err2 && msg.includes('image_url') && imageUrl) {
+          savedRows = secondTry.data;
+          if (!err2 && !nothingSaved(savedRows) && msg.includes('image_url') && imageUrl) {
             toast('Serviço salvo, mas falta aplicar a migration image_url para vincular a foto.', 'error');
           }
-          if (!err2 && msg.includes('booking_weekdays')) {
+          if (!err2 && !nothingSaved(savedRows) && msg.includes('booking_weekdays')) {
             toast('Serviço salvo, mas os dias não foram gravados: falta aplicar o SQL novo.', 'error');
           }
         }
       }
 
+      if (!error && nothingSaved(savedRows)) {
+        // Nada mudou no banco: renova o acesso e tenta mais uma vez antes de avisar.
+        try {
+          await supabase.auth.refreshSession();
+        } catch (refreshErr) {
+          console.warn('⚠️ Erro ao renovar o acesso antes de salvar o serviço:', refreshErr);
+        }
+        const retry = await runUpdate(payloadInUse);
+        error = retry.error;
+        savedRows = retry.data;
+      }
+
       if (error) {
         console.error('Erro ao editar subcategoria:', error);
         toast('Erro ao editar serviço', 'error');
+        return;
+      }
+
+      if (nothingSaved(savedRows)) {
+        console.error('Serviço NÃO gravado: o banco não alterou nenhuma linha (acesso vencido?)', editingSubcategory.id);
+        toast('Não consegui salvar este serviço. Saia do painel, entre de novo e salve outra vez.', 'error');
         return;
       }
 
@@ -10145,6 +10187,34 @@ const EstablishmentDashboard = () => {
       setEditingSubcategory(null);
       setIsEditingSubcategoryCustomDuration(false);
       toast('Serviço editado com sucesso!', 'success');
+
+      // Mudou o PREÇO e algum profissional tem este serviço na lista própria ("SERVIÇO
+      // ESPECÍFICO")? O cliente que escolhe esse profissional vê o preço de lá, então
+      // perguntamos se é para mudar lá também. Nada é alterado sem o dono confirmar.
+      try {
+        const previousPrice = Number(savedSubcategory?.price ?? price);
+        const previousName = String(savedSubcategory?.name || editingSubcategory.name);
+        const cents = (value: number) => Math.round(Number(value || 0) * 100);
+        if (price > 0 && cents(previousPrice) !== cents(price)) {
+          const matches = findSpecificServicesByName(professionals, previousName).filter(
+            (match) => cents(match.specificPrice) !== cents(price)
+          );
+          if (matches.length > 0) {
+            setSpecificPricePrompt({
+              intro: `Você mudou "${editingSubcategory.name}" para ${formatCurrency(price)}. Esse serviço também está na lista própria de quem aparece abaixo.`,
+              // Já vem marcado quem estava com o preço antigo; quem tinha preço diferente
+              // de propósito fica desmarcado.
+              rows: matches.map((match) => ({
+                ...match,
+                newPrice: price,
+                checked: cents(match.specificPrice) === cents(previousPrice),
+              })),
+            });
+          }
+        }
+      } catch (promptError) {
+        console.warn('Aviso de lista própria do profissional: não foi possível montar (não crítico):', promptError);
+      }
     } catch (error: any) {
       console.error('Erro ao editar subcategoria:', error);
       toast('Erro ao editar serviço', 'error');
@@ -23904,6 +23974,70 @@ Estamos te aguardando!`;
       toast.error('Erro ao salvar serviços específicos');
     }
   };
+
+  // Coloca um preço novo em serviços da lista própria dos profissionais ("SERVIÇO ESPECÍFICO").
+  // Parte dos profissionais QUE ESTÃO NO BANCO (não da tela) e muda só o preço pedido, pelo
+  // mesmo caminho seguro do "SERVIÇO ESPECÍFICO": horários, bloqueios e o resto ficam iguais.
+  const saveSpecificPriceChanges = async (changes: SpecificPriceChange[]): Promise<boolean> => {
+    if (!establishment?.id || changes.length === 0 || savingSpecificPrices) return false;
+    setSavingSpecificPrices(true);
+    try {
+      const { data: currentRow, error: fetchError } = await supabase
+        .from('establishments')
+        .select('professionals')
+        .eq('id', establishment.id)
+        .single();
+      const dbProfessionals = Array.isArray(currentRow?.professionals) ? (currentRow.professionals as any[]) : [];
+      if (fetchError || dbProfessionals.length === 0) {
+        console.error('Erro ao ler profissionais para igualar preço:', fetchError);
+        hotToast.error('Não consegui mudar o preço na lista do profissional. Tente de novo.');
+        return false;
+      }
+
+      const { professionals: updatedProfessionals, changed } = applySpecificPrices(dbProfessionals, changes);
+      if (changed > 0) {
+        const { error } = await saveProfessionalsSafely(updatedProfessionals);
+        if (error) {
+          console.error('Erro ao igualar preço na lista do profissional:', error);
+          hotToast.error('Não consegui mudar o preço na lista do profissional. Tente de novo.');
+          return false;
+        }
+      }
+
+      // Na tela, muda só o preço (não troca o resto do que está aberto).
+      setProfessionals((prev) => applySpecificPrices(prev as any[], changes).professionals as any);
+      setEstablishment((prev) =>
+        prev
+          ? ({
+            ...prev,
+            professionals: applySpecificPrices(
+              (Array.isArray((prev as any).professionals) ? (prev as any).professionals : []) as any[],
+              changes
+            ).professionals,
+          } as any)
+          : prev
+      );
+      hotToast.success(
+        changes.length === 1
+          ? 'Pronto: preço atualizado na lista do profissional.'
+          : 'Pronto: preços atualizados nas listas dos profissionais.'
+      );
+      return true;
+    } catch (error) {
+      console.error('Erro ao igualar preço na lista do profissional:', error);
+      hotToast.error('Não consegui mudar o preço na lista do profissional. Tente de novo.');
+      return false;
+    } finally {
+      setSavingSpecificPrices(false);
+    }
+  };
+
+  // Aviso da tela "Serviços": quem tem lista própria e onde o preço de lá difere do daqui.
+  const professionalsWithOwnList = useMemo(() => professionalsWithOwnServiceList(professionals as any[]), [professionals]);
+  const specificPriceDifferences = useMemo(
+    () => (professionalsWithOwnList.length > 0 ? findSpecificPriceDifferences(professionals as any[], serviceSubcategories) : []),
+    [professionalsWithOwnList, professionals, serviceSubcategories]
+  );
 
   // ✅ Função de auto-save para links personalizados (salva automaticamente após 1 segundo sem digitar)
   const autoSaveLinks = useCallback(async () => {
@@ -42193,6 +42327,84 @@ Estamos te aguardando!`;
                 </div>
               )}
 
+              {/* Aviso: profissional com lista própria ("SERVIÇO ESPECÍFICO"). O cliente que
+                  escolhe esse profissional vê o preço de lá, não o desta tela. */}
+              {!isServiceWizardOnboarding && professionalsWithOwnList.length > 0 && (
+                <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-left text-amber-950">
+                  <h3 className="text-sm font-extrabold text-amber-950">
+                    ⚠️ {professionalsWithOwnList.length === 1 ? 'Este profissional tem' : 'Estes profissionais têm'} lista própria de serviços
+                  </h3>
+                  <p className="mt-1 break-words text-sm font-bold text-amber-950">
+                    {professionalsWithOwnList.map((item) => item.name).join(', ')}
+                  </p>
+                  <p className="mt-2 text-xs leading-relaxed text-amber-900">
+                    O cliente que escolhe {professionalsWithOwnList.length === 1 ? 'esse profissional' : 'um deles'} vê <strong className="text-amber-950">só</strong> os
+                    serviços e preços da lista dele. Mudar o preço aqui não muda lá, e serviço novo criado aqui não entra lá sozinho.
+                    Para mexer na lista dele: <strong className="text-amber-950">Ajustes da barbearia → Profissionais → botão 🔧 SERVIÇO ESPECÍFICO</strong>.
+                  </p>
+
+                  {specificPriceDifferences.length > 0 && (
+                    <div className="mt-3 rounded-lg border border-amber-200 bg-white p-3 text-gray-900">
+                      <p className="text-xs font-extrabold text-gray-900">
+                        Preço diferente do daqui ({specificPriceDifferences.length}):
+                      </p>
+                      <ul className="mt-2 space-y-2">
+                        {specificPriceDifferences.map((difference) => (
+                          <li
+                            key={`${difference.professionalId}-${difference.serviceName}`}
+                            className="flex flex-col gap-2 border-b border-gray-100 pb-2 last:border-b-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0 text-xs text-gray-800">
+                              <div className="break-words font-bold text-gray-900">
+                                {difference.professionalName} · {difference.serviceName}
+                              </div>
+                              <div className="text-gray-700">
+                                Cliente vê <strong className="text-gray-900">{formatCurrency(difference.specificPrice)}</strong> · aqui está{' '}
+                                <strong className="text-gray-900">{formatCurrency(difference.generalPrice)}</strong>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={savingSpecificPrices}
+                              onClick={() =>
+                                void saveSpecificPriceChanges([
+                                  { professionalId: difference.professionalId, serviceName: difference.serviceName, newPrice: difference.generalPrice },
+                                ])
+                              }
+                              className="shrink-0 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              Usar {formatCurrency(difference.generalPrice)}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {specificPriceDifferences.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={savingSpecificPrices}
+                          onClick={() =>
+                            setSpecificPricePrompt({
+                              intro: 'Marque onde você quer usar o preço de "Serviços e preços". O que ficar desmarcado continua como está.',
+                              rows: specificPriceDifferences.map((difference) => ({
+                                professionalId: difference.professionalId,
+                                professionalName: difference.professionalName,
+                                serviceName: difference.serviceName,
+                                specificPrice: difference.specificPrice,
+                                newPrice: difference.generalPrice,
+                                checked: true,
+                              })),
+                            })
+                          }
+                          className="mt-3 w-full rounded-lg border border-amber-700 bg-white px-3 py-2 text-xs font-extrabold text-amber-800 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                        >
+                          Igualar vários de uma vez
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {serviceCategories.length === 0 ? (
                 <div className="text-center py-8">
                   <Layers className="h-16 w-16 text-gray-400 mx-auto mb-4" />
@@ -45949,6 +46161,98 @@ Estamos te aguardando!`;
                     Salvar
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )
+      }
+
+      {/* Mudar o preço também na lista própria do profissional ("SERVIÇO ESPECÍFICO") */}
+      {
+        specificPricePrompt && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 py-3">
+            <div
+              className="bg-white text-gray-900 rounded-lg px-6 pt-6 w-full max-w-md mx-4 max-h-full overflow-y-auto overscroll-contain"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mudar o preço também na lista do profissional"
+            >
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <h3 className="text-lg font-semibold text-gray-900">Mudar também na lista do profissional?</h3>
+                <button
+                  type="button"
+                  onClick={() => !savingSpecificPrices && setSpecificPricePrompt(null)}
+                  className="shrink-0 text-gray-400 hover:text-gray-600"
+                  aria-label="Fechar"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <p className="text-sm text-gray-800">{specificPricePrompt.intro}</p>
+              <p className="mt-2 text-xs text-gray-600">
+                O cliente que escolhe esse profissional vê o preço da lista dele, não o de "Serviços e preços".
+              </p>
+
+              <ul className="mt-4 space-y-2">
+                {specificPricePrompt.rows.map((row, rowIndex) => (
+                  <li key={`${row.professionalId}-${row.serviceName}-${rowIndex}`}>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                      <input
+                        type="checkbox"
+                        checked={row.checked}
+                        disabled={savingSpecificPrices}
+                        onChange={(event) =>
+                          setSpecificPricePrompt((prev) =>
+                            prev
+                              ? {
+                                ...prev,
+                                rows: prev.rows.map((item, itemIndex) =>
+                                  itemIndex === rowIndex ? { ...item, checked: event.target.checked } : item
+                                ),
+                              }
+                              : prev
+                          )
+                        }
+                        className="mt-0.5 h-5 w-5 shrink-0 accent-green-600"
+                      />
+                      <span className="min-w-0 text-sm text-gray-800">
+                        <span className="block break-words font-bold text-gray-900">
+                          {row.professionalName} · {row.serviceName}
+                        </span>
+                        <span className="block text-gray-700">
+                          Hoje {formatCurrency(row.specificPrice)} → fica{' '}
+                          <strong className="text-gray-900">{formatCurrency(row.newPrice)}</strong>
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="sticky bottom-0 z-10 -mx-6 mt-4 flex gap-3 border-t border-gray-200 bg-white px-6 py-3">
+                <button
+                  type="button"
+                  disabled={savingSpecificPrices}
+                  onClick={() => setSpecificPricePrompt(null)}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-60"
+                >
+                  Não mexer
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSpecificPrices || !specificPricePrompt.rows.some((row) => row.checked)}
+                  onClick={async () => {
+                    const changes = specificPricePrompt.rows
+                      .filter((row) => row.checked)
+                      .map((row) => ({ professionalId: row.professionalId, serviceName: row.serviceName, newPrice: row.newPrice }));
+                    const saved = await saveSpecificPriceChanges(changes);
+                    if (saved) setSpecificPricePrompt(null);
+                  }}
+                  className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {savingSpecificPrices ? 'Salvando...' : 'Atualizar marcados'}
+                </button>
               </div>
             </div>
           </div>

@@ -28,6 +28,7 @@ import { establishmentHasMercadoPago, establishmentHasUsableMercadoPago, isOnlin
 // não é mais lida: o dono escolhe qual link vai para o cliente em "Lembretes para clientes".
 const BOOKING_CHAT_ALWAYS_ON: boolean = true;
 import { fetchOnlinePaymentBlockedByAdmin } from '../utils/bookingSimpleEngine';
+import { mergeFreshCatalog, useRefreshOnReturn } from '../utils/bookingCatalogRefresh';
 import {
   buildStalePaymentDetail,
   CANCELLATION_SOURCE,
@@ -134,6 +135,86 @@ const sanitizeBookingCustomAmenities = (value: any): BookingCustomAmenity[] => {
 
   return result.slice(0, 20);
 };
+
+/**
+ * Serviços do sistema novo (categorias/subcategorias) no formato que esta página usa.
+ * `ok: false` = a busca FALHOU (rede/servidor) — diferente de "não tem categoria nenhuma".
+ * Erro passageiro é tentado de novo: sem isso a página caía direto na lista antiga, com
+ * serviços e preços velhos. Resposta vazia (sem erro) segue como sempre foi.
+ */
+async function fetchServicesFromCategories(establishmentId: any): Promise<{ ok: boolean; services: any[] }> {
+  const parseExcludedProfessionalIds = (raw: any): string[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((id: any) => String(id || '').trim())
+      .filter(Boolean);
+  };
+  try {
+    const runServicesQuery = () =>
+      supabase
+        .from('service_subcategories')
+        .select(`*, service_categories!inner(*)`)
+        .eq('is_active', true)
+        .eq('service_categories.is_active', true)
+        .eq('service_categories.establishment_id', establishmentId)
+        .order('service_categories(display_order)', { ascending: true })
+        .order('display_order', { ascending: true })
+        // Mesmo desempate do painel — garante ordem idêntica nas duas telas.
+        .order('created_at', { ascending: true });
+
+    let { data: subs, error: subErr } = await runServicesQuery();
+    for (let attempt = 1; subErr && attempt <= 2; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+      ({ data: subs, error: subErr } = await runServicesQuery());
+    }
+
+    if (subErr) {
+      console.warn('⚠️ BookingPage - erro ao buscar serviços por categorias (subcategorias):', subErr);
+      return { ok: false, services: [] };
+    }
+
+    const isHidden = (o: any) => Boolean(o?.hidden_from_booking ?? o?.oculto_da_reserva);
+    const isActive = (o: any) => o?.is_active !== false;
+    const establishmentIdNorm = String(establishmentId || '').trim();
+    const visible = (subs || []).filter((s: any) => {
+      const cat = (s as any)?.service_categories;
+      const categoryEstablishmentIdNorm = String((cat as any)?.establishment_id || '').trim();
+      const matchesEstablishment = establishmentIdNorm.length > 0 && categoryEstablishmentIdNorm === establishmentIdNorm;
+      return (
+        matchesEstablishment &&
+        isActive(s) &&
+        isActive(cat) &&
+        !isHidden(s) &&
+        !isHidden(cat)
+      );
+    });
+
+    const services = visible
+      .filter((s: any) => s?.id && s?.name)
+      .map((s: any) => ({
+        id: s.id,
+        name: s.name,
+        price: Number(s.price || 0),
+        duration: Number(s.duration || 30),
+        image_url: String((s as any)?.image_url || '').trim() || null,
+        loyalty_points: Math.max(0, Math.floor(Number(s.loyalty_points ?? 0))),
+        category_id: String((s as any)?.category_id || '').trim() || null,
+        category_name: String((s as any)?.service_categories?.name || '').trim() || null,
+        booking_weekdays: (s as any)?.booking_weekdays ?? null,
+        show_for_subscriber_extra: Boolean((s as any)?.service_categories?.show_for_subscriber_extra),
+        // Bloqueio de profissionais vive na CATEGORIA (service_categories.excluded_professional_ids);
+        // une com o do serviço (se existir) para o filtro por profissional no chat.
+        excluded_professional_ids: Array.from(new Set([
+          ...parseExcludedProfessionalIds((s as any)?.excluded_professional_ids),
+          ...parseExcludedProfessionalIds((s as any)?.service_categories?.excluded_professional_ids),
+        ])),
+      }));
+    return { ok: true, services };
+  } catch (e) {
+    console.warn('⚠️ BookingPage - erro inesperado ao buscar serviços por categorias:', e);
+    return { ok: false, services: [] };
+  }
+}
 
 export default function BookingPage() {
   const { id } = useParams();
@@ -824,6 +905,45 @@ export default function BookingPage() {
     fetchEstablishment();
   }, [id]);
 
+  // Cliente voltou para a página que estava aberta e ainda está na tela inicial: relê serviços
+  // e preços (o dono pode ter mudado). Nunca com o agendamento ou um pagamento aberto.
+  const canRefreshCatalogRef = useRef(false);
+  canRefreshCatalogRef.current =
+    Boolean(establishment?.id) &&
+    !isLoading &&
+    !isBookingBlocked &&
+    !showBookingForm &&
+    !showPaymentModal &&
+    !showOptionalPayPrompt &&
+    !showSubscriptionPixModal &&
+    !showQuickBookingModal &&
+    !showSubscriberBooking &&
+    !showSlotsPanel;
+  useRefreshOnReturn(async () => {
+    const establishmentId = String(establishment?.id || '').trim();
+    if (!id || !establishmentId || !canRefreshCatalogRef.current) return;
+    const loaded = await fetchServicesFromCategories(establishmentId);
+    if (!loaded.ok) return;
+    // Lista antiga e lista própria dos profissionais: mesma função pública usada na abertura.
+    let row: any = null;
+    try {
+      const { data: rows, error: rpcErr } = await supabase.rpc('get_establishment_public', { p_code: id });
+      if (!rpcErr && Array.isArray(rows) && rows.length > 0) row = rows[0];
+    } catch {
+      row = null;
+    }
+    if (row && String(row.id || '').trim() !== establishmentId) row = null;
+    const legacy = row && Array.isArray(row.services_with_prices) ? row.services_with_prices : null;
+    if (!canRefreshCatalogRef.current) return;
+    setEstablishment((prev: any) =>
+      mergeFreshCatalog(prev, {
+        services_with_prices: loaded.services.length > 0 ? loaded.services : legacy,
+        legacy_services_with_prices: legacy,
+        professionals: row ? row.professionals : null,
+      })
+    );
+  });
+
   // ✅ Recuperar fluxo do "quero agendar" se a página remountar (piscadas/reloads em mobile)
   // Regra de compatibilidade:
   // - se chat estiver ativo, não reabrimos automaticamente no refresh para evitar travar usuário em etapa antiga
@@ -1190,68 +1310,8 @@ export default function BookingPage() {
 
       // ✅ Preferir serviços do sistema novo (categorias/subcategorias).
       // Importante: buscar direto via join (!inner) para não depender de listar categorias antes.
-      let servicesFromCategories: any[] = [];
-      const parseExcludedProfessionalIds = (raw: any): string[] => {
-        if (!Array.isArray(raw)) return [];
-        return raw
-          .map((id: any) => String(id || '').trim())
-          .filter(Boolean);
-      };
-      try {
-        const { data: subs, error: subErr } = await supabase
-          .from('service_subcategories')
-          .select(`*, service_categories!inner(*)`)
-          .eq('is_active', true)
-          .eq('service_categories.is_active', true)
-          .eq('service_categories.establishment_id', data.id)
-          .order('service_categories(display_order)', { ascending: true })
-          .order('display_order', { ascending: true })
-          // Mesmo desempate do painel — garante ordem idêntica nas duas telas.
-          .order('created_at', { ascending: true });
-
-        if (subErr) {
-          console.warn('⚠️ BookingPage - erro ao buscar serviços por categorias (subcategorias):', subErr);
-        } else {
-          const isHidden = (o: any) => Boolean(o?.hidden_from_booking ?? o?.oculto_da_reserva);
-          const isActive = (o: any) => o?.is_active !== false;
-          const establishmentIdNorm = String(data?.id || '').trim();
-          const visible = (subs || []).filter((s: any) => {
-            const cat = (s as any)?.service_categories;
-            const categoryEstablishmentIdNorm = String((cat as any)?.establishment_id || '').trim();
-            const matchesEstablishment = establishmentIdNorm.length > 0 && categoryEstablishmentIdNorm === establishmentIdNorm;
-            return (
-              matchesEstablishment &&
-              isActive(s) &&
-              isActive(cat) &&
-              !isHidden(s) &&
-              !isHidden(cat)
-            );
-          });
-
-          servicesFromCategories = visible
-            .filter((s: any) => s?.id && s?.name)
-            .map((s: any) => ({
-              id: s.id,
-              name: s.name,
-              price: Number(s.price || 0),
-              duration: Number(s.duration || 30),
-              image_url: String((s as any)?.image_url || '').trim() || null,
-              loyalty_points: Math.max(0, Math.floor(Number(s.loyalty_points ?? 0))),
-              category_id: String((s as any)?.category_id || '').trim() || null,
-              category_name: String((s as any)?.service_categories?.name || '').trim() || null,
-              booking_weekdays: (s as any)?.booking_weekdays ?? null,
-              show_for_subscriber_extra: Boolean((s as any)?.service_categories?.show_for_subscriber_extra),
-              // Bloqueio de profissionais vive na CATEGORIA (service_categories.excluded_professional_ids);
-              // une com o do serviço (se existir) para o filtro por profissional no chat.
-              excluded_professional_ids: Array.from(new Set([
-                ...parseExcludedProfessionalIds((s as any)?.excluded_professional_ids),
-                ...parseExcludedProfessionalIds((s as any)?.service_categories?.excluded_professional_ids),
-              ])),
-            }));
-        }
-      } catch (e) {
-        console.warn('⚠️ BookingPage - erro inesperado ao buscar serviços por categorias:', e);
-      }
+      // (A busca fica em fetchServicesFromCategories, usada também ao reler quando o cliente volta.)
+      const { services: servicesFromCategories } = await fetchServicesFromCategories(data.id);
 
       const usingCategories = servicesFromCategories.length > 0;
       const resolvedServices = usingCategories
